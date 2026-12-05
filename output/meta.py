@@ -36,62 +36,39 @@ S3_CLIENT = boto3.client(
 # BUCKET_NAME = auth.R2_BUCKET_NAME
 # PUBLIC_URL_BASE = auth.R2_PUBLIC_URL.rstrip('/')
 
+def sanitize_topic_tag(tag):
+    if not tag:
+        return None
+    # Strip leading '#', remove forbidden '.' and '&', and enforce 50-char limit
+    cleaned = tag.lstrip('#').replace('.', '').replace('&', '').strip()
+    return cleaned[:50] if cleaned else None
+
 def process_threads_hashtags(text):
     if not text:
-        return ""
+        return "", None
 
-    # 1. Identify all hashtags
-    tags_found = list(re.finditer(r'#(\w+)', text))
-    if not tags_found:
-        return text.strip()
-
-    # 2. Identify the trailing hashtag block at the end (allowing for an optional URL at the very end)
-    trailing_pattern = r'((?:\s*#\w+)+)\s*(https?://\S+)?\s*$'
+    # 1. Match trailing hashtag block ONLY if separated onto a new line at the end (allowing optional trailing URL)
+    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+[ \t]*)+)(https?://\S+)?\s*$'
     trailing_match = re.search(trailing_pattern, text)
-    
-    trailing_tags_str = ""
+
+    topic_tag = None
     url_at_end = ""
-    
+
     if trailing_match:
         trailing_tags_str = trailing_match.group(1) or ""
         url_at_end = trailing_match.group(2) or ""
 
-    trailing_tags_matches = list(re.finditer(r'#\w+', trailing_tags_str))
-    trailing_tag_spans = []
-    
-    if trailing_match and trailing_match.group(1):
-        cluster_offset = trailing_match.start(1)
-        trailing_tag_spans = [
-            (m.start() + cluster_offset, m.end() + cluster_offset) 
-            for m in trailing_tags_matches
-        ]
+        # Extract the first tag from the dropped trailing soup to use as the native topic_tag
+        first_trailing = re.search(r'#(\w+)', trailing_tags_str)
+        if first_trailing:
+            topic_tag = sanitize_topic_tag(first_trailing.group(1))
 
-    # 3. Separate body hashtag matches from trailing hashtag matches
-    body_matches = []
-    trailing_matches = []
-
-    for tag in tags_found:
-        is_trailing = any(start <= tag.start() < end for start, end in trailing_tag_spans)
-        if is_trailing:
-            trailing_matches.append(tag)
-        else:
-            body_matches.append(tag)
-
-    # 4. Trim trailing block from body text
-    if trailing_match and trailing_match.group(1):
-        text_body = text[:trailing_match.start(1)].rstrip()
+        # Drop the entire trailing soup block from the body
+        text_body = text[:trailing_match.start()].rstrip()
     else:
-        text_body = text
+        text_body = text.strip()
 
-    # 5. Determine the preserved topic tag (Priority: First body tag > First trailing tag)
-    if body_matches:
-        topic_tag_str = body_matches[0].group(0)
-    elif trailing_matches:
-        topic_tag_str = trailing_matches[0].group(0)
-    else:
-        topic_tag_str = tags_found[0].group(0)
-
-    # 6. Process body tags: Keep the first hashtag as #tag, convert additional ones to tag (remove #)
+    # 2. Process any remaining inline body tags: keep first as #tag, strip # from extras
     first_body_tag_seen = False
 
     def clean_body_tags(match):
@@ -103,20 +80,15 @@ def process_threads_hashtags(text):
 
     cleaned_text = re.sub(r'#(\w+)', clean_body_tags, text_body)
 
-    # 7. Re-attach Topic Tag and/or URL
-    # If no body hashtag was present/kept in the body text, append the preserved topic tag at the end
-    if not body_matches:
-        cleaned_text = cleaned_text.rstrip() + f"\n\n{topic_tag_str}"
-
-    # If there was a Letterboxd URL, put it back at the very end
+    # 3. Re-attach trailing URL if one was after the hashtag soup
     if url_at_end:
         # CLEANUP FIX: Strip out invisible unicode anomalies (like \u2060) and trailing whitespaces
         url_at_end = re.sub(r'[^\x21-\x7E]+', '', url_at_end).strip()
         cleaned_text = cleaned_text.rstrip() + f"\n\n{url_at_end}"
 
-    # Final polish
-    cleaned_text = re.sub(r' +', ' ', cleaned_text)
-    return cleaned_text.strip()
+    # Final polish (preserve newlines, collapse multiple spaces)
+    cleaned_text = re.sub(r' +', ' ', cleaned_text).strip()
+    return cleaned_text, topic_tag
 
 def get_dominant_color(img):
     try:
@@ -307,9 +279,10 @@ def output(platform, queue_items):
                 embed_url = None
                 bsky_thumb_url = None
         
+        topic_tag = None
         if platform == "threads":
-            # Apply the logic to find 1 topic tag and clean the rest
-            post_text = process_threads_hashtags(raw_text)
+            # Drop trailing hashtag soup into topic_tag and clean inline tags
+            post_text, topic_tag = process_threads_hashtags(raw_text)
         else:
             # Use your standard hashtag remover for Instagram/others
             post_text = remove_sky_hashtags(raw_text)
@@ -324,7 +297,7 @@ def output(platform, queue_items):
             database.save()
             continue
       
-        logger.info(f"Posting \"{post_text}\" to {platform} (Media count: {len(public_urls)}, Is Video: {is_video})")
+        logger.info(f"Posting \"{post_text}\" to {platform} (Media count: {len(public_urls)}, Is Video: {is_video}, Topic Tag: {topic_tag})")
 
         # 1. Process regular attachment media if present
         if has_native_media and not klipy_s3_url:
@@ -388,7 +361,13 @@ def output(platform, queue_items):
         
         # 3. Publish execution
         success, new_meta_id = publish_to_meta(
-            platform, post_text, public_urls, is_video, reply_id=parent_meta_id, embed_url=embed_url
+            platform,
+            post_text,
+            public_urls,
+            is_video,
+            reply_id=parent_meta_id,
+            embed_url=embed_url,
+            topic_tag=topic_tag
         )
         
         # Cleanup processed temp files
@@ -407,7 +386,7 @@ def output(platform, queue_items):
             logger.error(f"Failed to post to {platform}")
             send_failure_alert(platform, f"Failed to post to {platform}")
 
-def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_url=None):
+def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_url=None, topic_tag=None):
     if not media_urls and platform == "instagram":
         return False, None
 
@@ -483,8 +462,11 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
         if platform == "threads" and embed_url:
             payload['link_attachment'] = embed_url
 
-    if platform == "threads" and reply_id:
-        payload['reply_to_id'] = reply_id
+    if platform == "threads":
+        if reply_id:
+            payload['reply_to_id'] = reply_id
+        if topic_tag:
+            payload['topic_tag'] = topic_tag
 
     # 1. Create Main Container
     res = requests.post(base, data=payload).json()
