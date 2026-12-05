@@ -11,6 +11,8 @@ from settings import settings
 from main.db import database
 from main.alerts import send_failure_alert
 
+WRESTLING_PROMOTIONS = ("aew", "roh", "wwe", "wwf", "wcw", "ecw")
+
 
 # Function for processing output queue
 def output(queue):
@@ -185,6 +187,16 @@ def post(item):
             formatted_text_content.append(text_post)
             continue
 
+        # Check all existing hashtags in the post for wrestling promotions (case-insensitive substring match)
+        all_hashtags = re.findall(r'#(\w+)', text_post)
+        has_promo_tag = any(
+            promo in tag.lower()
+            for tag in all_hashtags
+            for promo in WRESTLING_PROMOTIONS
+        )
+        has_wrestling_tag = any(tag.lower() == "wrestling" for tag in all_hashtags)
+        needs_wrestling_tag = has_promo_tag and not has_wrestling_tag
+
         # 1. Match trailing hashtags that are either at the end OR followed optionally by a URL
         trailing_soup_pattern = r'((?:\s*#\w+)+)\s*(https?://[^\s<>"]+)?\s*$'
         trailing_soup_match = re.search(trailing_soup_pattern, text_post)
@@ -196,6 +208,8 @@ def post(item):
             
             # Extract and clean the soup into a single uniform line
             found_tags = re.findall(r'#(\w+)', raw_soup)
+            if needs_wrestling_tag:
+                found_tags.append("Wrestling")
             hashtag_soup = " ".join(f"#{tag}" for tag in found_tags)
             
             # Slice off the entire trailing cluster (tags + potential URL) from the body
@@ -222,8 +236,11 @@ def post(item):
             final_post = re.sub(r'\n{3,}', '\n\n', final_post)
             formatted_text_content.append(final_post.strip())
         else:
-            # If there is no hashtag soup cluster at the end, leave the post completely untouched
-            formatted_text_content.append(text_post)
+            # If there is no hashtag soup cluster at the end, append #Wrestling if triggered
+            if needs_wrestling_tag:
+                formatted_text_content.append(f"{text_post.strip()}\n\n#Wrestling")
+            else:
+                formatted_text_content.append(text_post)
             
     text_content = formatted_text_content
     # Process and publish the thread text
