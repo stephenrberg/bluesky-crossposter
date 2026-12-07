@@ -1,6 +1,7 @@
 import boto3
 import os
 import requests
+import subprocess
 import time
 import glob
 import re
@@ -47,8 +48,8 @@ def process_threads_hashtags(text):
     if not text:
         return "", None
 
-    # 1. Match trailing hashtag block ONLY if separated onto a new line at the end (allowing optional trailing URL)
-    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+[ \t]*)+)(https?://\S+)?\s*$'
+    # 1. Match trailing hashtag block ONLY if separated onto a new line at the end (allowing multi-line soup and optional trailing URL)
+    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+\s*)+)(https?://\S+)?\s*$'
     trailing_match = re.search(trailing_pattern, text)
 
     topic_tag = None
@@ -98,6 +99,48 @@ def get_dominant_color(img):
         return result.getpixel((0, 0))
     except Exception:
         return (255, 255, 255)
+
+def normalize_video_for_meta(local_path):
+    """
+    Ensures video is H.264 (yuv420p) with +faststart so Meta/Threads APIs ingest HEVC/H.265
+    blobs downloaded from Bluesky cleanly without transient OAuthException code 2 errors.
+    """
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=codec_name,pix_fmt",
+                "-of", "default=noprint_wrappers=1:nokey=1", local_path
+            ],
+            capture_output=True, text=True, timeout=15
+        )
+        lines = [line.strip().lower() for line in probe.stdout.strip().splitlines() if line.strip()]
+        codec = lines[0] if len(lines) > 0 else ""
+        pix_fmt = lines[1] if len(lines) > 1 else ""
+
+        if codec == "h264" and pix_fmt == "yuv420p":
+            return local_path
+
+        base_path, _ = os.path.splitext(local_path)
+        processed_path = f"{base_path}_processed.mp4"
+
+        cmd = [
+            "ffmpeg", "-y", "-i", local_path,
+            "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
+            "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "fast",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-movflags", "+faststart", processed_path
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if result.returncode == 0 and os.path.exists(processed_path):
+            logger.info(f"Normalized video ({codec}/{pix_fmt} -> h264/yuv420p): {processed_path}")
+            return processed_path
+        else:
+            logger.error(f"ffmpeg video normalization failed: {result.stderr}")
+    except Exception as e:
+        logger.error(f"Video normalization error: {e}")
+
+    return local_path
 
 def process_image_for_instagram(local_path):
     try:
@@ -296,8 +339,6 @@ def output(platform, queue_items):
             database.update(post_id, platform, "skipped") 
             database.save()
             continue
-      
-        logger.info(f"Posting \"{post_text}\" to {platform} (Media count: {len(public_urls)}, Is Video: {is_video}, Topic Tag: {topic_tag})")
 
         # 1. Process regular attachment media if present
         if has_native_media and not klipy_s3_url:
@@ -321,7 +362,11 @@ def output(platform, queue_items):
             if this_post_files:
                 for path in this_post_files:
                     work_path = path
-                    if platform == "instagram" and not path.lower().endswith((".mp4", ".mov")):
+                    if path.lower().endswith((".mp4", ".mov")):
+                        work_path = normalize_video_for_meta(path)
+                        if work_path != path:
+                            temp_files.append(work_path)
+                    elif platform == "instagram":
                         work_path = process_image_for_instagram(path)
                         if work_path != path:
                             temp_files.append(work_path)
@@ -358,6 +403,8 @@ def output(platform, queue_items):
                         logger.info(f"Proxy link card thumbnail routed to S3 successfully: {content_url}")
             except Exception as thumb_err:
                 logger.error(f"Failed to process external proxy link card image: {thumb_err}")
+
+        logger.info(f"Posting \"{post_text}\" to {platform} (Media count: {len(public_urls)}, Is Video: {is_video}, Topic Tag: {topic_tag})")
         
         # 3. Publish execution
         success, new_meta_id = publish_to_meta(
@@ -477,9 +524,28 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
 
     # --- PROCESSING WAIT ---
     if platform == 'threads':
-        wait_time = 150 if is_video else (60 + (len(media_urls) - 1) * 10)
-        logger.info(f"Threads container {container_id} created. Waiting {wait_time}s...")
-        time.sleep(wait_time)
+        if is_video or media_urls:
+            max_retries = 20
+            for i in range(max_retries):
+                status_url = f"https://graph.threads.net/v1.0/{container_id}"
+                status_res = requests.get(
+                    status_url,
+                    params={'fields': 'status,error_message', 'access_token': token}
+                ).json()
+                status = status_res.get('status')
+                logger.info(f"Threads status for {container_id}: {status}")
+
+                if status == "FINISHED":
+                    break
+                elif status in ("ERROR", "EXPIRED"):
+                    logger.error(f"Threads container error: {status_res}")
+                    return False, None
+                time.sleep(20)
+            else:
+                logger.error(f"Threads timed out waiting for container {container_id}")
+                return False, None
+        else:
+            time.sleep(5)
     else:
         # Polling Instagram
         max_retries = 20
@@ -499,13 +565,21 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
             logger.error(f"Instagram timed out waiting for container {container_id}")
             return False, None
 
-    # 2. Final Publish
-    final = requests.post(pub, data={'creation_id': container_id, 'access_token': token})
-    
-    if final.status_code == 200:
-        published_meta_id = final.json().get('id')
-        logger.info(f"Successfully posted to {platform}: {published_meta_id}")
-        return True, published_meta_id
-    else:
-        logger.error(f"Final {platform} Publish Failed: {final.json()}")
+    # 2. Final Publish (with retry on transient Meta OAuthException code 2)
+    max_publish_attempts = 3 if platform == "threads" else 1
+    for attempt in range(max_publish_attempts):
+        final = requests.post(pub, data={'creation_id': container_id, 'access_token': token})
+        if final.status_code == 200:
+            published_meta_id = final.json().get('id')
+            logger.info(f"Successfully posted to {platform}: {published_meta_id}")
+            return True, published_meta_id
+
+        err_json = final.json()
+        err_obj = err_json.get('error', {})
+        if attempt < max_publish_attempts - 1 and (err_obj.get('is_transient') or err_obj.get('code') == 2):
+            logger.warning(f"Transient {platform} publish error (attempt {attempt + 1}/{max_publish_attempts}), retrying in 15s: {err_json}")
+            time.sleep(15)
+            continue
+
+        logger.error(f"Final {platform} Publish Failed: {err_json}")
         return False, None
