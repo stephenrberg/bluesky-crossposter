@@ -1,7 +1,6 @@
 import boto3
 import os
 import requests
-import subprocess
 import time
 import glob
 import re
@@ -48,42 +47,29 @@ def process_threads_hashtags(text):
     if not text:
         return "", None
 
-    # 1. Match trailing hashtag block separated onto a new line, allowing an optional trailing URL (with or without https://)
-    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+[ \t]*)+)(?:(?:\r?\n)+\s*((?:https?://)?[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\S*))?\s*$'
+    # 1. Grab the very first hashtag anywhere in the text (body or trailing soup) for topic_tag
+    first_tag_match = re.search(r'#(\w+)', text)
+    if not first_tag_match:
+        return text.strip(), None
+
+    topic_tag = sanitize_topic_tag(first_tag_match.group(1))
+
+    # 2. Match and drop any trailing hashtag block on a new line at the end (preserving optional trailing URL)
+    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+\s*)+)((?:https?://)?[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\S*)?\s*$'
     trailing_match = re.search(trailing_pattern, text)
 
-    topic_tag = None
     url_at_end = ""
-
     if trailing_match:
-        trailing_tags_str = trailing_match.group(1) or ""
         url_at_end = trailing_match.group(2) or ""
-
-        # Extract the first tag from the dropped trailing soup to use as the native topic_tag
-        first_trailing = re.search(r'#(\w+)', trailing_tags_str)
-        if first_trailing:
-            topic_tag = sanitize_topic_tag(first_trailing.group(1))
-
-        # Drop the entire trailing soup block (and trailing URL) from the body
         text_body = text[:trailing_match.start()].rstrip()
     else:
         text_body = text.strip()
 
-    # 2. Process any remaining inline body tags: keep first as #tag, strip # from extras
-    first_body_tag_seen = False
+    # 3. Strip '#' from all remaining inline body hashtags so they become regular words
+    cleaned_text = re.sub(r'#(\w+)', r'\1', text_body)
 
-    def clean_body_tags(match):
-        nonlocal first_body_tag_seen
-        if not first_body_tag_seen:
-            first_body_tag_seen = True
-            return match.group(0)  # Keeps '#tag'
-        return match.group(1)      # Strips '#' -> 'tag'
-
-    cleaned_text = re.sub(r'#(\w+)', clean_body_tags, text_body)
-
-    # 3. Re-attach trailing URL if one was after the hashtag soup
+    # 4. Re-attach trailing URL if one was after the dropped hashtag soup
     if url_at_end:
-        # CLEANUP FIX: Strip out invisible unicode anomalies (like \u2060) and trailing whitespaces
         url_at_end = re.sub(r'[^\x21-\x7E]+', '', url_at_end).strip()
         cleaned_text = cleaned_text.rstrip() + f"\n\n{url_at_end}"
 
@@ -99,48 +85,6 @@ def get_dominant_color(img):
         return result.getpixel((0, 0))
     except Exception:
         return (255, 255, 255)
-
-def normalize_video_for_meta(local_path):
-    """
-    Ensures video is H.264 (yuv420p) with +faststart so Meta/Threads APIs ingest HEVC/H.265
-    blobs downloaded from Bluesky cleanly without transient OAuthException code 2 errors.
-    """
-    try:
-        probe = subprocess.run(
-            [
-                "ffprobe", "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=codec_name,pix_fmt",
-                "-of", "default=noprint_wrappers=1:nokey=1", local_path
-            ],
-            capture_output=True, text=True, timeout=15
-        )
-        lines = [line.strip().lower() for line in probe.stdout.strip().splitlines() if line.strip()]
-        codec = lines[0] if len(lines) > 0 else ""
-        pix_fmt = lines[1] if len(lines) > 1 else ""
-
-        if codec == "h264" and pix_fmt == "yuv420p":
-            return local_path
-
-        base_path, _ = os.path.splitext(local_path)
-        processed_path = f"{base_path}_processed.mp4"
-
-        cmd = [
-            "ffmpeg", "-y", "-i", local_path,
-            "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
-            "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "fast",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-movflags", "+faststart", processed_path
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-        if result.returncode == 0 and os.path.exists(processed_path):
-            logger.info(f"Normalized video ({codec}/{pix_fmt} -> h264/yuv420p): {processed_path}")
-            return processed_path
-        else:
-            logger.error(f"ffmpeg video normalization failed: {result.stderr}")
-    except Exception as e:
-        logger.error(f"Video normalization error: {e}")
-
-    return local_path
 
 def process_image_for_instagram(local_path):
     try:
@@ -205,6 +149,8 @@ def upload_to_s3(file_path):
     content_type = "video/mp4" if filename.lower().endswith((".mp4", ".mov")) else "image/jpeg"
     
     try:
+        size_mb = os.path.getsize(file_path) / (1024 * 1024)
+        logger.info(f"Uploading {filename} ({size_mb:.1f} MB) to S3...")
         S3_CLIENT.upload_file(
             file_path, 
             auth.S3_BUCKET_NAME,
@@ -362,11 +308,7 @@ def output(platform, queue_items):
             if this_post_files:
                 for path in this_post_files:
                     work_path = path
-                    if path.lower().endswith((".mp4", ".mov")):
-                        work_path = normalize_video_for_meta(path)
-                        if work_path != path:
-                            temp_files.append(work_path)
-                    elif platform == "instagram":
+                    if platform == "instagram" and not path.lower().endswith((".mp4", ".mov")):
                         work_path = process_image_for_instagram(path)
                         if work_path != path:
                             temp_files.append(work_path)
@@ -525,7 +467,7 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
     # --- PROCESSING WAIT ---
     if platform == 'threads':
         if is_video or media_urls:
-            max_retries = 20
+            max_retries = 30
             for i in range(max_retries):
                 status_url = f"https://graph.threads.net/v1.0/{container_id}"
                 status_res = requests.get(
@@ -536,11 +478,14 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
                 logger.info(f"Threads status for {container_id}: {status}")
 
                 if status == "FINISHED":
+                    if is_video:
+                        logger.info("Threads video container FINISHED. Waiting 30s for publish propagation...")
+                        time.sleep(30)
                     break
                 elif status in ("ERROR", "EXPIRED"):
                     logger.error(f"Threads container error: {status_res}")
                     return False, None
-                time.sleep(20)
+                time.sleep(30)
             else:
                 logger.error(f"Threads timed out waiting for container {container_id}")
                 return False, None
@@ -565,8 +510,8 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
             logger.error(f"Instagram timed out waiting for container {container_id}")
             return False, None
 
-    # 2. Final Publish (with retry on transient Meta OAuthException code 2)
-    max_publish_attempts = 3 if platform == "threads" else 1
+    # 2. Final Publish (with status re-check and retry on Threads propagation/transient errors)
+    max_publish_attempts = 4 if platform == "threads" else 1
     for attempt in range(max_publish_attempts):
         final = requests.post(pub, data={'creation_id': container_id, 'access_token': token})
         if final.status_code == 200:
@@ -575,10 +520,21 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
             return True, published_meta_id
 
         err_json = final.json()
-        err_obj = err_json.get('error', {})
-        if attempt < max_publish_attempts - 1 and (err_obj.get('is_transient') or err_obj.get('code') == 2):
-            logger.warning(f"Transient {platform} publish error (attempt {attempt + 1}/{max_publish_attempts}), retrying in 15s: {err_json}")
-            time.sleep(15)
+        if platform == "threads" and attempt < max_publish_attempts - 1:
+            status_res = requests.get(
+                f"https://graph.threads.net/v1.0/{container_id}",
+                params={'fields': 'status,error_message', 'access_token': token}
+            ).json()
+            container_status = status_res.get('status')
+            if container_status == "PUBLISHED":
+                logger.info(f"Threads container {container_id} confirmed PUBLISHED on status check.")
+                return True, container_id
+            elif container_status in ("ERROR", "EXPIRED"):
+                logger.error(f"Threads container failed during publish: {status_res}")
+                return False, None
+
+            logger.warning(f"Threads publish error (attempt {attempt + 1}/{max_publish_attempts}), retrying in 20s: {err_json}")
+            time.sleep(20)
             continue
 
         logger.error(f"Final {platform} Publish Failed: {err_json}")
