@@ -48,8 +48,8 @@ def process_threads_hashtags(text):
     if not text:
         return "", None
 
-    # 1. Match trailing hashtag block ONLY if separated onto a new line at the end (allowing multi-line soup and optional trailing URL)
-    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+\s*)+)(https?://\S+)?\s*$'
+    # 1. Match trailing hashtag block separated onto a new line, allowing an optional trailing URL (with or without https://)
+    trailing_pattern = r'(?:\r?\n)+\s*((?:#\w+[ \t]*)+)(?:(?:\r?\n)+\s*((?:https?://)?[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\S*))?\s*$'
     trailing_match = re.search(trailing_pattern, text)
 
     topic_tag = None
@@ -64,7 +64,7 @@ def process_threads_hashtags(text):
         if first_trailing:
             topic_tag = sanitize_topic_tag(first_trailing.group(1))
 
-        # Drop the entire trailing soup block from the body
+        # Drop the entire trailing soup block (and trailing URL) from the body
         text_body = text[:trailing_match.start()].rstrip()
     else:
         text_body = text.strip()
