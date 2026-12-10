@@ -84,7 +84,19 @@ const os = require('os');
       if (clicked) return;
       await new Promise(resolve => setTimeout(resolve, 500));
     }
-    throw new Error('Post button not found or never became enabled.');
+
+    // Last resort: X's keyboard shortcut for submitting the composer
+    console.error('Post button not clickable; trying Ctrl+Enter shortcut.');
+    await focusEditor(pg);
+    await pg.keyboard.down('Control');
+    await pg.keyboard.press('Enter');
+    await pg.keyboard.up('Control');
+  }
+
+  // Closes the hashtag/mention autocomplete dropdown that otherwise covers the composer and swallows clicks
+  async function closeTypeahead(pg) {
+    await pg.keyboard.type(' ');
+    await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
   // Logs what the page actually shows and saves a screenshot to the mounted /db folder when available
@@ -175,6 +187,7 @@ const os = require('os');
         await page.waitForSelector(EDITOR_SELECTOR);
         await focusEditor(page);
         await page.keyboard.type(completeText, { delay: 50 });
+        await closeTypeahead(page);
 
         // MEDIA ATTACHMENT LOOP (REPLY)
         if (media && media.length > 0) {
@@ -213,6 +226,7 @@ const os = require('os');
         }
         await focusEditor(page);
         await page.keyboard.type(text + (quote_id ? ` \nhttps://x.com/i/status/${quote_id}` : ''), { delay: 50 });
+        await closeTypeahead(page);
 
         // MEDIA ATTACHMENT LOOP (PRIMARY POST)
         if (media && media.length > 0) {
