@@ -6,6 +6,7 @@ import random
 import os
 import re
 import requests
+import tempfile
 from urllib.parse import urlparse, urlunparse
 from main.functions import logger
 from settings.auth import *
@@ -66,10 +67,14 @@ def handle_klipy_twitter_gif(raw_url, post_id, image_dir):
         
     return None
 
-def output(queue):
+def output(queue, preview=None):
     total_items = len(queue)
     index = 0
     for item in queue:
+        if preview is not None:
+            if item["type"] != "repost" or not settings.retweets:
+                post(item, preview=preview)
+            continue
         try:
             if item["type"] == "repost" and settings.retweets:
                 logger.info("Reposts via browser automation are skipped to prevent flagging.")
@@ -89,10 +94,14 @@ def output(queue):
             time.sleep(queue_cooldown)
 
 # Function for posting tweets via Puppeteer
-def post(item):
+def post(item, preview=None):
     # Set up our working path directory for temporary GIF downloads
     from settings.paths import image_path
     image_dir = image_path
+    preview_temp_dir = None
+    if preview is not None:
+        preview_temp_dir = tempfile.TemporaryDirectory()
+        image_dir = preview_temp_dir.name
 
     text_content = item["post"].text_content("twitter")
     quote_id = database.get_id(item["post"].info["quote_id"], "twitter")
@@ -172,6 +181,17 @@ def post(item):
             "bsky_thumb_url": bsky_thumb_url
         }
 
+        if preview is not None:
+            media_urls = [preview.copy_media(path) for path in media_paths]
+            if not media_urls and embed_url and bsky_thumb_url:
+                media_urls.append(preview.download_media(bsky_thumb_url, ".jpg"))
+            preview_payload = dict(payload, media=media_urls)
+            final_text = text_post + (f" \nhttps://x.com/i/status/{quote_id}" if quote_id else "")
+            preview.add("twitter", item, final_text, embed_url, media_urls, preview_payload)
+            quote_id = None
+            reply_id = "<previous preview post>"
+            continue
+
         try:
             # Execute the Puppeteer script and capture the newly created Tweet ID from stdout
             result = subprocess.run(
@@ -214,7 +234,10 @@ def post(item):
         except Exception as e:
             logger.error(f"Failed to delete local temporary GIF payload structure {f}: {e}")
 
-    database.update(item["id"], "twitter", reply_id)
+    if preview_temp_dir is not None:
+        preview_temp_dir.cleanup()
+    else:
+        database.update(item["id"], "twitter", reply_id)
 
 def delete_post(origin_id):
     logger.info("Delete operations are skipped under headless browser configurations.")

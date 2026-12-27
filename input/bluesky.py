@@ -12,12 +12,28 @@ from main import mentions as mentioned
 MENTION_SERVICES = ["twitter", "mastodon", "bluesky", "tumblr", "instagram", "threads"]
 
 
-def get_posts():
-    bsky = bsky_connect()
+def get_posts(dry_run=False, count=5):
+    bsky = bsky_connect(dry_run=True) if dry_run else bsky_connect()
     posts = []
     # Getting feed of user
-    profile_feed = bsky.app.bsky.feed.get_author_feed({'actor': BSKY_HANDLE})
-    for status in profile_feed.feed:
+    profile_feed = bsky.app.bsky.feed.get_author_feed(
+        {'actor': BSKY_HANDLE, 'limit': 100} if dry_run else {'actor': BSKY_HANDLE}
+    )
+    statuses = profile_feed.feed
+    if dry_run:
+        statuses = [status for status in statuses if status.post.author.handle == BSKY_HANDLE]
+        cursors = set()
+        while len(statuses) < count and profile_feed.cursor:
+            cursor = profile_feed.cursor
+            if cursor in cursors:
+                raise RuntimeError("Bluesky feed returned a repeated cursor")
+            cursors.add(cursor)
+            profile_feed = bsky.app.bsky.feed.get_author_feed(
+                {'actor': BSKY_HANDLE, 'limit': 100, 'cursor': cursor}
+            )
+            statuses.extend(status for status in profile_feed.feed if status.post.author.handle == BSKY_HANDLE)
+        statuses = statuses[:count]
+    for status in statuses:
         post_id = status.post.cid
         uri = status.post.uri
         # If the post was not written by the account that posted it, it is a repost from another account and is skipped.
@@ -30,13 +46,13 @@ def get_posts():
             repost = True
             created_at = get_date(status.reason.indexed_at.split(".")[0])
         # Checking if post is outside time limit
-        if not created_at > database.get_post_time_limit():
+        if not dry_run and not created_at > database.get_post_time_limit():
             continue
         # Checking if the status has already been posted to all required services (as well as adding it to the database)
-        if database.posted(post_id, uri = uri) and not repost:
+        if not dry_run and database.posted(post_id, uri = uri) and not repost:
             continue
         # Checking if this is a repost of a post that can't be reposted because it has previously failed of been skipped
-        if repost and database.not_posted(post_id):
+        if not dry_run and repost and database.not_posted(post_id):
             continue
         # Facets contains things like urls and mentions, which need to be deal with.
         # send_mention is used to keep track of if the mention-settings says for the post to be posted or not.

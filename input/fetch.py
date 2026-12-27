@@ -6,14 +6,14 @@ from input import bluesky, mastodon
 from main.db import database
 
 
-def get_posts():
+def get_posts(preview=None, count=5):
     # Fetching an initial list of posts
     if settings.input_source == "bluesky":
-        posts = bluesky.get_posts()
+        posts = bluesky.get_posts(dry_run=True, count=count) if preview is not None else bluesky.get_posts()
     elif settings.input_source == "mastodon":
-        posts = mastodon.get_posts()
+        posts = mastodon.get_posts(dry_run=True, count=count) if preview is not None else mastodon.get_posts()
     else:
-        logger.error(f"Unknown input source: {settings.input_source}")
+        raise ValueError(f"Unknown input source: {settings.input_source}")
     # Getting queues for all active outputs
     queues = {}
     for output in get_outputs():
@@ -21,7 +21,7 @@ def get_posts():
     # Further parsing the posts to get an actual list of posts to send.
     for post_id in posts:
         # Checking if a maximum amount of posts per hour is set, and if so if it has been reached.
-        if settings.max_per_hour != 0 and len(database.cache) >= settings.max_per_hour:
+        if preview is None and settings.max_per_hour != 0 and len(database.cache) >= settings.max_per_hour:
             logger.info("Max posts per hour reached.")
             break
         source_post = posts[post_id]
@@ -31,9 +31,10 @@ def get_posts():
             # If the lang toggles or privacy settings are set to not crosspost this specific post to this service, 
             # it is set to skipped in the database and then skipped.
             if not source_post.post_toggle(service):
-                database.skip(post_id, service)
+                if preview is None:
+                    database.skip(post_id, service)
                 continue
-            elif not database.posted(post_id, [service]):
+            elif preview is not None or not database.posted(post_id, [service]):
                 logger.info(f"{post_id} has not been posted to {service}")
                 # Adding service either as post or repost, depending on if it has been posted before or not. 
                 # This allows users to repost a post that has not previously been crossposted, and have it be posted as a new post.
@@ -70,7 +71,10 @@ def get_posts():
                 continue
         # Checking if the post has media and if it should be sent anywhere for the first time, in which case media is downloaded
         if source_post.info["media"] and next((item for item in outputs if item["type"] == "post"), False):
-            source_post.get_media()
+            if preview is not None:
+                source_post.get_media(directory=str(preview.media_directory))
+            else:
+                source_post.get_media()
         # If a repost is found within the last hour, checking the cache to see if it has already been reposted
         repost_timelimit = arrow.utcnow().shift(hours = -1)
         if post_id in database.cache:

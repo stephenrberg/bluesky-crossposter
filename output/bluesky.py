@@ -13,8 +13,12 @@ from settings import settings
 reply_references = {}
 
 # Function for processing output queue
-def output(queue):
+def output(queue, preview=None):
     for item in queue:
+        if preview is not None:
+            if item["type"] != "repost":
+                post(item, preview=preview)
+            continue
         try:
             if item["type"] == "repost":
                 repost(item)
@@ -27,13 +31,14 @@ def output(queue):
             logger.debug(traceback.format_exc())
 
 # Function for sending post
-def post(item):
-    bluesky_client = bsky_connect()
+def post(item, preview=None):
+    bluesky_client = bsky_connect() if preview is None else bsky_connect(dry_run=True)
     text_content = item["post"].text_content("bluesky")
     reply_to = None
     root_ref = None
     reply_ref = None
     urls = item["post"].info["urls"]
+    source_url = urls[0] if urls else None
     tags = item["post"].info["tags"]
     # putting media in a new variable so that it can be removed after posting
     media = item["post"].media
@@ -45,7 +50,7 @@ def post(item):
         # If post contains a single URL, attempting to create a link preview (or repost, if link is to a Bluesky post)
         embed = None
         if len(urls) == 1:
-            embed = create_embed(urls[0], media, media_type)
+            embed = create_embed(urls[0], media, media_type, preview=preview)
         if embed:
             # If an embed is created, the media has already been added
             media = []
@@ -58,12 +63,54 @@ def post(item):
         # Preparing to post as reply, unless the post it is replying to has not been crossposted
         if item["type"] == "reply":
             logger.info(f"Posting as a reply")
-            post_id, post_uri = database.get_id(item["post"].info["reply_id"], "bluesky")
-            if not post_id or post_id in ["skipped", "FailedToPost", "duplicate"]:
+            parent = database.get_id(item["post"].info["reply_id"], "bluesky")
+            if not parent or not parent[0] or parent[0] in ["skipped", "FailedToPost", "duplicate"]:
                 logger.info(f"Can't continue thread since {item['post'].info['reply_id']} has not been crossposted")
                 continue
-            reply_ref, root_ref = get_post_ref(post_uri, post_id)
+            post_id, post_uri = parent
+            reply_ref, root_ref = get_post_ref(post_uri, post_id, dry_run=preview is not None)
             reply_to = models.AppBskyFeedPost.ReplyRef(parent=reply_ref, root=root_ref)
+        if preview is not None:
+            media_urls = []
+            media_details = {}
+            if embed:
+                def find_media(value):
+                    if isinstance(value, dict):
+                        for nested in value.values():
+                            find_media(nested)
+                    elif isinstance(value, list):
+                        for nested in value:
+                            find_media(nested)
+                    elif isinstance(value, str) and value.startswith("/preview-media/"):
+                        media_urls.append(value)
+                find_media(embed)
+            elif media:
+                media_urls = [preview.copy_media(media_item["filename"]) for media_item in media]
+                if media_type == "image":
+                    media_details = {
+                        "image_alts": [media_item["alt"] for media_item in media],
+                        "image_aspect_ratios": [
+                            get_aspect_ratio(media_item["filename"], "image").model_dump(mode="json", by_alias=True)
+                            for media_item in media
+                        ],
+                    }
+                elif media_type == "video":
+                    media_details = {
+                        "video_alt": media[0]["alt"],
+                        "video_aspect_ratio": get_aspect_ratio(media[0]["filename"], "video").model_dump(mode="json", by_alias=True),
+                    }
+                media = []
+            payload = {
+                "text": bluesky_post.build_text(),
+                "facets": [facet.model_dump(mode="json", by_alias=True) for facet in bluesky_post.build_facets()],
+                "reply_to": reply_to.model_dump(mode="json", by_alias=True) if hasattr(reply_to, "model_dump") else reply_to,
+                "embed": embed,
+                "media": media_urls,
+                **media_details,
+            }
+            preview.add("bluesky", item, payload["text"], source_url, media_urls, payload)
+            reply_to = "<previous preview post>"
+            continue
         # Posting with images
         if media and media_type == "image":
             images = []
@@ -195,17 +242,17 @@ def build_post(text, urls, hashtags):
         text = parts[1]
     return post
 
-def create_embed(url, media, media_type):
-    bluesky_client = bsky_connect()
+def create_embed(url, media, media_type, preview=None):
+    bluesky_client = bsky_connect() if preview is None else bsky_connect(dry_run=True)
     try:
         post_ref = None
         # If the URL is for a bluesky post, attempting to create a quote post
         if re.search(r"https://bsky.app/profile/(.*)/post", url):
-            post_ref = get_post_ref_from_url(url)
+            post_ref = get_post_ref_from_url(url, dry_run=preview is not None)
         # Creating media embeds if post is a quote post and includes media
         media_embed = None
         if post_ref and media:
-            media_embed = create_media_embeds(media, media_type)
+            media_embed = create_media_embeds(media, media_type, preview=preview)
             # If embedding the media failed, skipping embedding and do a regular post.
             if not media_embed:
                 return None
@@ -213,6 +260,8 @@ def create_embed(url, media, media_type):
         if media_embed:
             logger.info("Creating quote post with media embed")
             logger.debug(media_embed)
+            if preview is not None:
+                return {"record": post_ref.model_dump(mode="json", by_alias=True), "media": media_embed}
             return models.AppBskyEmbedRecordWithMedia.Main(
                 record=models.AppBskyEmbedRecord.Main(record=post_ref),
                 media=media_embed
@@ -220,38 +269,49 @@ def create_embed(url, media, media_type):
         # If no media, just posting a quote post
         if post_ref:
             logger.info("Creating quote post")
+            if preview is not None:
+                return {"record": post_ref.model_dump(mode="json", by_alias=True)}
             return models.AppBskyEmbedRecord.Main(record=post_ref)
         # It's not possible to include both media embeds and a url preview. 
         if media:
             return None
         # Creating URL preview
         logger.info("Creating URL preview.")
-        preview = link_preview(url)
+        link_data = link_preview(url)
         img_data = None
         # Getting image for preview, either from URL or from base64-string
-        if preview.image and preview.image.startswith("http"):
-            img_data = httpx.get(preview.image).content
-        elif preview.image and preview.image.startswith("data:image/png;base64"):
-            img_data = base64.b64decode(preview.image.split(",")[1])
-        elif preview.image:
+        if link_data.image and link_data.image.startswith("http"):
+            img_data = httpx.get(link_data.image).content
+        elif link_data.image and link_data.image.startswith("data:image/png;base64"):
+            img_data = base64.b64decode(link_data.image.split(",")[1])
+        elif link_data.image:
             logger.warning("Preview image in unknown format, skipping.")
-            logger.debug(preview.image)
+            logger.debug(link_data.image)
         if img_data and sys.getsizeof(img_data) > 976560:
             logger.warning(f"Preview image too large to post ({sys.getsizeof(img_data)} is larger than max size 976560)")
             img_data = limit_img_size(img_data, 976560)
         image = None
         # Uploading image data
         if img_data:
-            image = bluesky_client.upload_blob(img_data).blob
+            if preview is not None:
+                with Image.open(io.BytesIO(img_data)) as image_file:
+                    suffix = {"JPEG": ".jpg", "PNG": ".png", "GIF": ".gif", "WEBP": ".webp"}.get(image_file.format)
+                if not suffix:
+                    raise ValueError("Unsupported Bluesky link preview image format")
+                image = preview.write_media(img_data, suffix)
+            else:
+                image = bluesky_client.upload_blob(img_data).blob
         title = ""
-        if preview.title:
-            title = preview.title
+        if link_data.title:
+            title = link_data.title
         description = ""
-        if preview.description:
-            description = preview.description
+        if link_data.description:
+            description = link_data.description
         # If no info is found for the preview, skipping creating one
         if not title and not description and not image:
             return None
+        if preview is not None:
+            return {"external": {"title": title, "description": description, "uri": url, "thumb": image}}
         return models.AppBskyEmbedExternal.Main(
             external=models.AppBskyEmbedExternal.External(
                 title=title,
@@ -261,6 +321,8 @@ def create_embed(url, media, media_type):
             ),
         )
     except Exception as e:
+        if preview is not None:
+            raise
         logger.error(f"failed to create embed, error {e}")
         logger.debug(traceback.format_exc())
         return None
@@ -293,27 +355,37 @@ def limit_img_size(image_data, target_filesize):
         return None
 
 # Creating media embeds, in case post is a quote post.
-def create_media_embeds(media, media_type):
+def create_media_embeds(media, media_type, preview=None):
     logger.info(f"Creating {media_type} embed")
     logger.debug(media)
     try:
         if media_type == "video":
-            embed = create_video_embed(media[0])
+            embed = create_video_embed(media[0], preview=preview)
         else:
-            embed = create_image_embeds(media)
+            embed = create_image_embeds(media, preview=preview)
         return embed
     except Exception as e:
+        if preview is not None:
+            raise
         logger.error(f"failed to embed media, error {e}")
         logger.debug(traceback.format_exc())
         return None
 
 # Creating image embed
-def create_image_embeds(images):
-    bluesky_client = bsky_connect()
+def create_image_embeds(images, preview=None):
+    bluesky_client = bsky_connect() if preview is None else None
     logger.debug(f"Embedding images: {images}")
     image_embeds = []
     for image_data in images:
         logger.info(f"Uploading {image_data['filename']}")
+        if preview is not None:
+            ratio = get_aspect_ratio(image_data["filename"], "image")
+            image_embeds.append({
+                "image": preview.copy_media(image_data["filename"]),
+                "alt": image_data["alt"],
+                "aspect_ratio": ratio.model_dump(mode="json", by_alias=True),
+            })
+            continue
         with open(image_data["filename"], "rb") as f:
             image = f.read()
         blob = bluesky_client.upload_blob(image).blob
@@ -325,12 +397,21 @@ def create_image_embeds(images):
         logger.debug(image_embed)
         image_embeds.append(image_embed)
     logger.debug(images)
+    if preview is not None:
+        return {"images": image_embeds}
     embed = models.AppBskyEmbedImages.Main(images=image_embeds)
     return embed
 
 # Creating video embed
-def create_video_embed(video_data):
-    bluesky_client = bsky_connect()
+def create_video_embed(video_data, preview=None):
+    bluesky_client = bsky_connect() if preview is None else None
+    if preview is not None:
+        ratio = get_aspect_ratio(video_data["filename"], "video")
+        return {
+            "video": preview.copy_media(video_data["filename"]),
+            "alt": video_data["alt"],
+            "video_aspect_ratio": ratio.model_dump(mode="json", by_alias=True),
+        }
     with open(video_data["filename"], "rb") as f:
         video = f.read()
     blob = bluesky_client.upload_blob(video)
@@ -350,8 +431,8 @@ def shorten_url(url):
 
 # To post in a thread, both the ref to the post being replied to, and the root of the thread is needed. 
 # This function fetches both.
-def get_post_ref(uri, cid):
-    bluesky_client = bsky_connect()
+def get_post_ref(uri, cid, dry_run=False):
+    bluesky_client = bsky_connect(dry_run=True) if dry_run else bsky_connect()
     if cid in reply_references:
         return reply_references[cid]["reply_ref"], reply_references[cid]["root_ref"]
     response = bluesky_client.app.bsky.feed.get_post_thread(params={"uri": uri})
@@ -367,8 +448,8 @@ def get_post_ref(uri, cid):
     return reply_ref, root_ref
 
 # Function for getting post ref from url
-def get_post_ref_from_url(url):
-    bluesky_client = bsky_connect()
+def get_post_ref_from_url(url, dry_run=False):
+    bluesky_client = bsky_connect(dry_run=True) if dry_run else bsky_connect()
     try:
         resolver = IdResolver()
         # Extract the handle and post rkey from the URL
@@ -393,8 +474,8 @@ def get_aspect_ratio(file, type):
         video_stream = ffmpeg.probe(file, select_streams = "v")["streams"][0]
         aspect_ratio = models.AppBskyEmbedDefs.AspectRatio(height=video_stream["height"], width=video_stream["width"])
     else:
-        image = Image.open(file)
-        aspect_ratio = models.AppBskyEmbedDefs.AspectRatio(height=image.height, width=image.width)
+        with Image.open(file) as image:
+            aspect_ratio = models.AppBskyEmbedDefs.AspectRatio(height=image.height, width=image.width)
     return aspect_ratio
 
 # Translating post reply settings to Bluesky specifics. More information about this in readme

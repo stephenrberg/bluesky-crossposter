@@ -6,12 +6,27 @@ from main.post import Post
 from main.db import database
 
 
-def get_posts():
+def get_posts(dry_run=False, count=5):
     logger.info("Gathering posts from Mastodon")
     posts = []
     mastodon = mastodon_connect()
     user_id = mastodon.me()["id"]
-    statuses = mastodon.account_statuses(user_id)
+    if dry_run:
+        page = mastodon.account_statuses(user_id, limit=min(count, 40))
+        statuses = list(page)
+        seen_ids = {str(status.id) for status in statuses}
+        while len(statuses) < count and getattr(page, "_pagination_next", None):
+            page = mastodon.fetch_next(page)
+            if not page:
+                break
+            new_statuses = [status for status in page if str(status.id) not in seen_ids]
+            if not new_statuses:
+                raise RuntimeError("Mastodon feed returned a repeated page")
+            statuses.extend(new_statuses)
+            seen_ids.update(str(status.id) for status in new_statuses)
+        statuses = statuses[:count]
+    else:
+        statuses = mastodon.account_statuses(user_id)
     for status in statuses:
         post_id = str(status.id)
         # If post is a reply and the reply is to another account, it will not be crossposted. Same if it is a repost of a post from another account.
@@ -20,22 +35,20 @@ def get_posts():
             continue
         created_at = arrow.get(status.created_at)
         # Checking if post is outside time limit
-        if not created_at > database.get_post_time_limit():
+        if not dry_run and not created_at > database.get_post_time_limit():
             logger.info(f'Post {post_id} posted outside time limit.')
             continue
         # Checking if the status has already been posted to all required services (as well as adding it to the database)
-        if database.posted(post_id) and not status.reblog:
+        if not dry_run and database.posted(post_id) and not status.reblog:
             logger.info(f'Post {post_id} already posted to all required services')
             continue
         # Checking if this is a repost of a post that can't be reposted because it has previously failed of been skipped
-        if status.reblog and database.not_posted(post_id):
+        if not dry_run and status.reblog and database.not_posted(post_id):
             logger.info(f'Post {post_id} is a repost of a post that has previously failed or been skipped.')
             continue
         if status.mentions and settings.mentions == "skip":
             logger.info(f'post {post_id} mentions a user, crossposter has been set to skip posts including mentions.')
             continue
-        elif status.mentions:
-            text, urls = parse_mentioned_users(status.mentions, text, urls)
         logger.debug(status)
         # Getting text content and converting it from html to a regular string
         text = ""
@@ -47,6 +60,8 @@ def get_posts():
             text = html.unescape(text)
             # Extracting URLs from status
             urls = extract_urls(text)
+        if status.mentions:
+            text, urls = parse_mentioned_users(status.mentions, text, urls)
         # Getting media items and tags from post
         media = {}
         tags = []

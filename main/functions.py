@@ -10,10 +10,11 @@ from settings import settings
 logger.remove()
 log_format = "<yellow>{time:YYYY-MM-DD HH:mm:ss}</yellow> <lvl>[{level}]: {message}</lvl> <yellow>({function} {file}:{line})</yellow>"
 logger.add(sys.stdout, format=log_format, level=settings.log_level)
-logger.add("%s/crossposter_{time:YYMMDD}.log" % log_path,
-        level=settings.log_level,
-        format=log_format, 
-        rotation="00:00", retention="1 week")
+if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") != "1":
+    logger.add("%s/crossposter_{time:YYMMDD}.log" % log_path,
+            level=settings.log_level,
+            format=log_format,
+            rotation="00:00", retention="1 week")
 
 # Getting queues for all active outputs, excluding the input
 def get_outputs():

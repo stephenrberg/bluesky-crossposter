@@ -142,6 +142,8 @@ def process_image_for_instagram(local_path):
 #         return None
 
 def upload_to_s3(file_path):
+    if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") == "1":
+        raise RuntimeError("Media uploads are disabled in preview workers")
     # Use the filename as the object name in S3
     filename = os.path.basename(file_path)
     
@@ -163,7 +165,7 @@ def upload_to_s3(file_path):
         logger.error(f"S3 Upload failed: {e}")
         return None
 
-def handle_klipy_gif(raw_url, post_id, image_dir):
+def handle_klipy_gif(raw_url, post_id, image_dir, preview=None):
     """
     Parses the validated Klipy link structure, pulls the dynamic mp4 parameter string,
     replaces the trailing .gif reference with the direct video hash, downloads the loop,
@@ -192,7 +194,7 @@ def handle_klipy_gif(raw_url, post_id, image_dir):
                     with open(local_path, "wb") as f:
                         f.write(response.content)
                     
-                    s3_url = upload_to_s3(local_path)
+                    s3_url = preview.copy_media(local_path) if preview is not None else upload_to_s3(local_path)
                     
                     if os.path.exists(local_path):
                         os.remove(local_path)
@@ -201,12 +203,14 @@ def handle_klipy_gif(raw_url, post_id, image_dir):
                         return s3_url, True
                     
     except Exception as e:
+        if preview is not None:
+            raise
         logger.error(f"Failed to cleanly intercept or swap Klipy directory target parameters: {e}")
         
     return None, False
 
-def output(platform, queue_items):
-    image_dir = image_path 
+def output(platform, queue_items, preview=None):
+    image_dir = str(preview.media_directory) if preview is not None else image_path
 
     for item in queue_items:
         source_post = item["post"]
@@ -238,8 +242,9 @@ def output(platform, queue_items):
         parent_meta_id = database.get_id(source_post.info.get("reply_id"), platform)
         if platform == "instagram" and source_post.info.get("reply_id"):
             logger.info(f"Skipping Instagram for {post_id}: Instagram does not support threads.")
-            database.update(post_id, platform, "skipped")
-            database.save()
+            if preview is None:
+                database.update(post_id, platform, "skipped")
+                database.save()
             continue
 
         if platform == "threads" and source_post.info.get("reply_id") and not parent_meta_id:
@@ -257,7 +262,7 @@ def output(platform, queue_items):
             raw_url = klipy_match.group(1)
             logger.info(f"Targeting authenticated native GIF text element: {raw_url}")
             
-            s3_link, is_video_loop = handle_klipy_gif(raw_url, post_id, image_dir)
+            s3_link, is_video_loop = handle_klipy_gif(raw_url, post_id, image_dir, preview=preview)
             if s3_link:
                 klipy_s3_url = s3_link
                 klipy_is_video = is_video_loop
@@ -282,13 +287,15 @@ def output(platform, queue_items):
         # Safeguard: Instagram skips right away if it has no native media assets
         if platform == "instagram" and (not has_native_media or klipy_s3_url):
             logger.info(f"Skipping Instagram: Post ID {post_id} is link/text-only. Embed image ignored for IG.")
-            database.update(post_id, platform, "skipped") 
-            database.save()
+            if preview is None:
+                database.update(post_id, platform, "skipped")
+                database.save()
             continue
 
         # 1. Process regular attachment media if present
         if has_native_media and not klipy_s3_url:
-            all_files = glob.glob(os.path.join(image_dir, "*"))
+            all_files = ([media["filename"] for media in source_post.media]
+                         if preview is not None else glob.glob(os.path.join(image_dir, "*")))
             
             this_post_files = []
             for f in all_files:
@@ -313,7 +320,7 @@ def output(platform, queue_items):
                         if work_path != path:
                             temp_files.append(work_path)
 
-                    content_url = upload_to_s3(work_path)
+                    content_url = preview.copy_media(work_path) if preview is not None else upload_to_s3(work_path)
                     if content_url:
                         public_urls.append(content_url)
                         if path.lower().endswith((".mp4", ".mov")):
@@ -339,11 +346,13 @@ def output(platform, queue_items):
                         f.write(response.content)
                     temp_files.append(local_thumb_path)
                     
-                    content_url = upload_to_s3(local_thumb_path)
+                    content_url = preview.copy_media(local_thumb_path) if preview is not None else upload_to_s3(local_thumb_path)
                     if content_url:
                         public_urls.append(content_url)
                         logger.info(f"Proxy link card thumbnail routed to S3 successfully: {content_url}")
             except Exception as thumb_err:
+                if preview is not None:
+                    raise
                 logger.error(f"Failed to process external proxy link card image: {thumb_err}")
 
         logger.info(f"Posting \"{post_text}\" to {platform} (Media count: {len(public_urls)}, Is Video: {is_video}, Topic Tag: {topic_tag})")
@@ -356,7 +365,8 @@ def output(platform, queue_items):
             is_video,
             reply_id=parent_meta_id,
             embed_url=embed_url,
-            topic_tag=topic_tag
+            topic_tag=topic_tag,
+            dry_run=preview is not None
         )
         
         # Cleanup processed temp files
@@ -368,14 +378,20 @@ def output(platform, queue_items):
             except Exception as e:
                 logger.error(f"Failed to delete temp file {f}: {e}")
         
-        if success:
+        if preview is not None:
+            if not success:
+                raise RuntimeError(f"Unable to prepare {platform} preview")
+            preview.add(platform, item, post_text, embed_url, public_urls, new_meta_id)
+        elif success:
             database.update(post_id, platform, new_meta_id)
             database.save() 
         else:
             logger.error(f"Failed to post to {platform}")
             send_failure_alert(platform, f"Failed to post to {platform}")
 
-def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_url=None, topic_tag=None):
+def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_url=None, topic_tag=None, dry_run=False):
+    if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") == "1" and not dry_run:
+        raise RuntimeError("Publishing is disabled in preview workers")
     if not media_urls and platform == "instagram":
         return False, None
 
@@ -417,8 +433,11 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
             if platform == "instagram":
                 child_payload['is_carousel_item'] = 'true'
               
-            res = requests.post(base, data=child_payload).json()
-            child_id = res.get('id')
+            if dry_run:
+                child_id = f"<preview child {len(child_ids) + 1}>"
+            else:
+                res = requests.post(base, data=child_payload).json()
+                child_id = res.get('id')
             if child_id:
                 child_ids.append(child_id)
             else:
@@ -456,6 +475,10 @@ def publish_to_meta(platform, text, media_urls, is_video, reply_id=None, embed_u
             payload['reply_to_id'] = reply_id
         if topic_tag:
             payload['topic_tag'] = topic_tag
+
+    if dry_run:
+        payload.pop('access_token', None)
+        return True, payload
 
     # 1. Create Main Container
     res = requests.post(base, data=payload).json()

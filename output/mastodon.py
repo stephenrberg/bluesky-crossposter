@@ -15,8 +15,12 @@ WRESTLING_PROMOTIONS = ("aew", "roh", "wwe", "wwf", "wcw", "ecw")
 
 
 # Function for processing output queue
-def output(queue):
+def output(queue, preview=None):
     for item in queue:
+        if preview is not None:
+            if item["type"] != "repost":
+                post(item, preview=preview)
+            continue
         try:
             if item["type"] == "repost":
                 repost(item)
@@ -73,8 +77,8 @@ def handle_klipy_mastodon_mp4(raw_url, post_id):
     return None
 
 # Function for sending posts
-def post(item):
-    mastodon_client = mastodon_connect()
+def post(item, preview=None):
+    mastodon_client = mastodon_connect() if preview is None else None
     text_content = item["post"].text_content("mastodon")
     reply_to_post = database.get_id(item["post"].info["reply_id"], "mastodon")
     # Checking to see if post is a reply to a post that has not been crossposted
@@ -120,8 +124,11 @@ def post(item):
                 
                 # Upload directly as a synchronous video asset mapping
                 logger.info(f"Uploading looping video to Mastodon framework instance...")
-                res = mastodon_client.media_post(local_video_path, description="Looping animation", synchronous=True)
-                media_ids.append(res.id)
+                if preview is not None:
+                    media_ids.append(preview.copy_media(local_video_path))
+                else:
+                    res = mastodon_client.media_post(local_video_path, description="Looping animation", synchronous=True)
+                    media_ids.append(res.id)
                 
                 # Aggressively remove the link and trailing spaces right here from the parent index array slice
                 text_content[0] = re.sub(re.escape(raw_url) + r'\s*', '', text_content[0]).strip()
@@ -136,8 +143,11 @@ def post(item):
             if len(alt) > 1500:
                 alt = alt[:1496] + "..."
             logger.info(f"Uploading media {media_item['filename']} with alt: {alt} to mastodon")
-            res = mastodon_client.media_post(media_item["filename"], description=alt, synchronous=True)
-            media_ids.append(res.id)
+            if preview is not None:
+                media_ids.append(preview.copy_media(media_item["filename"]))
+            else:
+                res = mastodon_client.media_post(media_item["filename"], description=alt, synchronous=True)
+                media_ids.append(res.id)
             
     # WORKAROUND: If post is text-only but has a link card object pointing to our problematic platforms
     elif not media_ids:
@@ -171,12 +181,15 @@ def post(item):
                         
                         # Upload to your target Mastodon instance
                         logger.info(f"Uploading fallback image card banner to Mastodon...")
-                        res = mastodon_client.media_post(
-                            temp_path, 
-                            description=f"Review cover art for {embed_url}", 
-                            synchronous=True
-                        )
-                        media_ids.append(res.id)
+                        if preview is not None:
+                            media_ids.append(preview.copy_media(temp_path))
+                        else:
+                            res = mastodon_client.media_post(
+                                temp_path,
+                                description=f"Review cover art for {embed_url}",
+                                synchronous=True
+                            )
+                            media_ids.append(res.id)
                 except Exception as thumb_err:
                     logger.error(f"Failed to fetch or attach proxy link thumbnail on Mastodon: {thumb_err}")
 
@@ -247,6 +260,19 @@ def post(item):
     for text_post in text_content:
         logger.info(f"Posting \"{text_post}\" to Mastodon")
         logger.debug(f"mastodon_client.status_post({text_post}, in_reply_to_id={reply_to_post}, media_ids={media_ids}, visibility={visibility}, language={language})")
+        if preview is not None:
+            urls = item["post"].info.get("urls", [])
+            payload = {
+                "status": text_post,
+                "in_reply_to_id": reply_to_post,
+                "media_ids": list(media_ids),
+                "visibility": visibility,
+                "language": language,
+            }
+            preview.add("mastodon", item, text_post, urls[0] if urls else None, list(media_ids), payload)
+            reply_to_post = "<previous preview post>"
+            media_ids = []
+            continue
         a = mastodon_client.status_post(text_post, in_reply_to_id=reply_to_post, media_ids=media_ids, visibility=visibility, language=language)
         logger.debug(a)
         reply_to_post = a["id"]

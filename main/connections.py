@@ -56,30 +56,35 @@ def twitter_client_connect():
     return twitter_client
 
 # Connecting to Bluesky ATProto
-def bsky_connect():
+def bsky_connect(dry_run=False):
     global bluesky_client
-    if bluesky_client:
+    if bluesky_client and not dry_run:
         logger.info("Already connected to Bluesky.")
         return bluesky_client
     try:
         logger.info(f'Connecting to Bluesky: {BSKY_PDS}.')
-        bluesky_client = RateLimitedClient(BSKY_PDS)
+        client = RateLimitedClient(BSKY_PDS, dry_run=dry_run)
         # In order to not be ratelimited, session is cached in a session file.
-        bluesky_client.on_session_change(on_session_change)
+        if not dry_run:
+            client.on_session_change(on_session_change)
         session = session_cache_read()
         if session:
             logger.info("Connecting to Bluesky using saved session.")
-            bluesky_client.login(session_string=session)
+            client.login(session_string=session)
             logger.info("Successfully logged in to Bluesky using saved session.")
         else:
             logger.info("Creating new Bluesky session using password and username.")
-            bluesky_client.login(BSKY_HANDLE, BSKY_PASSWORD)
+            client.login(BSKY_HANDLE, BSKY_PASSWORD)
             logger.info("Successfully logged in to Bluesky.")
-        session = bluesky_client.export_session_string()
-        session_cache_write(session)
-        return bluesky_client
+        if not dry_run:
+            session = client.export_session_string()
+            session_cache_write(session)
+            bluesky_client = client
+        return client
     except Exception as e:
         logger.error(e)
+        if dry_run:
+            raise
         if e.response.content.error == "RateLimitExceeded":
             ratelimit_reset = e.response.headers["RateLimit-Reset"]
             rate_limit_write(ratelimit_reset)
@@ -111,9 +116,10 @@ def tumblr_connect():
 
 # A wrapper class for the atproto client that allows us to get ratelimit info
 class RateLimitedClient(Client):
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args, dry_run=False, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
+        self.dry_run = dry_run
         self._limit = self._remaining = self._reset = None
 
     def get_rate_limit(self):
@@ -128,7 +134,8 @@ class RateLimitedClient(Client):
         self._reset = self.response.headers.get("RateLimit-Reset")
         if (int(self._remaining) / int(self._limit)) * 100 < settings.rate_limit_buffer:
             logger.info("Rate limit buffer reached, after this run poster will pause until %s" % arrow.Arrow.fromtimestamp(self._reset).format("YYYY-MM-DD HH:mm:ss"))
-            rate_limit_write(self._reset)
+            if not self.dry_run:
+                rate_limit_write(self._reset)
         else:
             logger.info("Bluesky rate limit has %s out of %s remaining." % (self._remaining, self._limit))
 

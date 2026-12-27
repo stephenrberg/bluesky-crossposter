@@ -35,9 +35,12 @@ services:
       MASTODON_VISIBILITY:
       ALLOW_REPLY:
       PRIVACY:
+      ENABLE_PREVIEW_UI: ${ENABLE_PREVIEW_UI:-true}
+      PREVIEW_PORT: ${PREVIEW_PORT:-8099}
       # job interval, defaults to 1 hour(the max lag between bluesky and twitter/mastodon)
       RUN_INTERVAL: ${RUN_INTERVAL:-900}
     volumes:
       - ./dbhost:/db
       - ./backup:/backup
-    restart: unless-stopped
+    ports:
+      - "${PREVIEW_PORT:-8099}:${PREVIEW_PORT:-8099}"

@@ -2,6 +2,7 @@ from copy import deepcopy
 from main.functions import logger, split_text, remove_sky_hashtags
 from settings.paths import image_path
 from main import mentions
+import os
 import random, string, urllib, requests
 import settings.settings as settings
 
@@ -69,19 +70,19 @@ class Post():
         return posts
             
     # Getting video and images
-    def get_media(self):
+    def get_media(self, directory=None):
         if self.info["media"]["type"] == "image":
-            self.get_images()
+            self.get_images(directory)
         elif self.info["media"]["type"] == "video":
-            self.get_video()
+            self.get_video(directory)
         
    # Function for getting included images. 
-    def get_images(self):
+    def get_images(self, directory=None):
         for image in self.info["media"]["items"]:
             # Giving the image just a random filename
             random_str = ''.join(random.choice(string.ascii_lowercase) for i in range(10))
             filename = f"{self.info['post_id']}_{random_str}.jpg"
-            filename = image_path + filename
+            filename = os.path.join(directory or image_path, filename)
             # Downloading fullsize version of image
             urllib.request.urlretrieve(image["url"], filename)
             # Saving image info in a dictionary and adding it to the list.
@@ -92,12 +93,12 @@ class Post():
             self.media.append(image_info)
 
     # Function for getting included video. 
-    def get_video(self):
+    def get_video(self, directory=None):
         for video in self.info["media"]["items"]:
             # Giving the video just a random filename
             random_str = ''.join(random.choice(string.ascii_lowercase) for i in range(10))
             filename = f"{self.info['post_id']}_{random_str}.mp4"
-            filename = image_path + filename
+            filename = os.path.join(directory or image_path, filename)
             response = requests.get(video["url"])
             if response.status_code != 200:
                 logger.error("Failed to download: %s." % response.text)

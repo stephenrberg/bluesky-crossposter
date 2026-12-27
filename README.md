@@ -47,6 +47,26 @@ Mentions of users in the map are replaced with the mapped username before crossp
 
 The included Dockerfile and docker-compose file can be used to run the service in a docker container. Configuration options can be set in the docker-compose file, added to an .env file (see env.example) or injected as environment variables in some other way. An additional configuration option, RUN_INTERVAL, is provided to set the interval in seconds for which to check for new posts.
 
+### Preview and replay
+
+Compose enables the preview dashboard by default. Open `http://<container-host>:8099/`
+to replay up to 50 recent posts from the configured Bluesky or Mastodon input.
+Set `ENABLE_PREVIEW_UI=false` to disable it, or set `PREVIEW_PORT` to change the
+listening and published port. The dashboard can also be accessed through a
+reverse proxy.
+
+Replay reads the source and may authenticate to it, but does not publish posts,
+upload media, or update the post database. It applies the configured output and
+privacy filters. Scheduled polling continues independently during replay.
+Review-site links are shown as part of their original source
+posts; this repository does not fetch those sites' RSS feeds directly. Preview
+media is temporary and is cleared by the next replay.
+Raw previews omit credentials; IDs and upload URLs that would only exist after
+publishing are represented by placeholders or local preview URLs.
+
+The dashboard has **no authentication** and can expose post content and payloads
+to anyone who can reach it. Restrict its port or reverse proxy to trusted users.
+
 **NOTE!** I am not 100% sure if i have hacked on the docker files enough you might need to manually install extra modules just see what it complains about. I am pretty sure it just needs pillow and puppeteer
 
 ## Privacy settings

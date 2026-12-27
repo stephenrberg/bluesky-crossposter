@@ -103,8 +103,12 @@ def wait_for_media_processing(tumblr_client, blog_name, draft_id, media_type="ph
     raise TimeoutError(f"Tumblr took too long to process the draft {media_type} asset.")
 
 # Function for processing output queue
-def output(queue):
+def output(queue, preview=None):
     for item in queue:
+        if preview is not None:
+            if item["type"] != "repost":
+                post(item, preview=preview)
+            continue
         try:
             if item["type"] == "repost":
                 repost(item)
@@ -129,13 +133,21 @@ def repost(item):
         database.update(item["id"], "tumblr", str(response["id"]))
 
 # Function for sending posts
-def post(item):
-    tumblr_client = tumblr_connect()
+def post(item, preview=None):
+    tumblr_client = tumblr_connect() if preview is None else None
     from settings.auth import TUMBLR_BLOG_NAME
     
     text_content = item["post"].text_content("tumblr")
     full_raw_text = " ".join(text_content)
     tags = extract_all_hashtags(full_raw_text)
+
+    def capture(method, text, payload, media_paths=(), remote_media=(), url=None):
+        media_urls = [preview.copy_media(path) for path in media_paths] + list(remote_media)
+        raw = dict(payload)
+        if media_paths:
+            raw["data"] = media_urls[0] if method == "create_video" or klipy_gif_local_path else media_urls
+        raw["method"] = method
+        preview.add("tumblr", item, text, url, media_urls, raw)
     
     # Track any local temporary files generated in this run context to ensure quick cleanup
     temp_files_to_clean = []
@@ -177,6 +189,8 @@ def post(item):
         # --- DYNAMIC REBLOG KEY & HASHTAG FETCHING ---
         parent_tags = []
         try:
+            if tumblr_client is None:
+                tumblr_client = tumblr_connect()
             # Look up the parent post to retrieve its valid reblog_key and original tags
             parent_post_data = tumblr_client.posts(TUMBLR_BLOG_NAME, id=reply_to_post)
             if "posts" in parent_post_data and len(parent_post_data["posts"]) > 0:
@@ -195,6 +209,30 @@ def post(item):
         # --- MEDIA WITHIN THREADS WORKAROUND (PURE HTML STRATEGY) ---
         embedded_media_html = ""
         contains_video = False
+
+        if preview is not None:
+            paths = ([klipy_gif_local_path] if klipy_gif_local_path else
+                     [media["filename"] for media in item["post"].media])
+            media_urls = [preview.copy_media(path) for path in paths]
+            for path, media_url in zip(paths, media_urls):
+                if path.lower().endswith((".mp4", ".mov")):
+                    embedded_media_html += f'<video controls src="{media_url}" width="100%"></video><br><br>'
+                else:
+                    embedded_media_html += f'<img src="{media_url}"><br><br>'
+            final_comment = f'{embedded_media_html}{combined_text.replace(chr(10), "<br>")}'.strip()
+            payload = {
+                "method": "reblog",
+                "id": reply_to_post,
+                "reblog_key": reblog_key,
+                "comment": final_comment,
+                "tags": combined_tags,
+                "format": "html",
+            }
+            preview.add("tumblr", item, combined_text, None, media_urls, payload)
+            for path in temp_files_to_clean:
+                if os.path.exists(path):
+                    os.remove(path)
+            return
         
         # If an embedded text GIF was processed, prioritize it inside the HTML thread container logic
         if klipy_gif_local_path:
@@ -325,6 +363,12 @@ def post(item):
         try:
             if klipy_gif_local_path:
                 logger.info(f"Uploading text-extracted GIF post to Tumblr blog '{TUMBLR_BLOG_NAME}'")
+                if preview is not None:
+                    capture("create_photo", combined_text, {
+                        "state": "published", "tags": tags, "format": "markdown",
+                        "caption": combined_text,
+                    }, [klipy_gif_local_path])
+                    return
                 response = tumblr_client.create_photo(
                     TUMBLR_BLOG_NAME, state="published", tags=tags, format="markdown",
                     caption=combined_text, data=klipy_gif_local_path
@@ -336,6 +380,12 @@ def post(item):
                 if is_video:
                     logger.info(f"Uploading video post to Tumblr blog '{TUMBLR_BLOG_NAME}'")
                     video_caption = combined_text.replace("\n", "<br>")
+                    if preview is not None:
+                        capture("create_video", combined_text, {
+                            "state": "published", "tags": tags, "format": "markdown",
+                            "caption": video_caption,
+                        }, media_paths[:1])
+                        return
                     response = tumblr_client.create_video(
                         TUMBLR_BLOG_NAME, state="published", tags=tags, format="markdown",
                         caption=video_caption, data=media_paths[0] 
@@ -372,6 +422,12 @@ def post(item):
                         response["id"] = final_id
                 else:
                     logger.info(f"Uploading photo post to Tumblr blog '{TUMBLR_BLOG_NAME}'")
+                    if preview is not None:
+                        capture("create_photo", combined_text, {
+                            "state": "published", "tags": tags, "format": "markdown",
+                            "caption": combined_text,
+                        }, media_paths)
+                        return
                     response = tumblr_client.create_photo(
                         TUMBLR_BLOG_NAME, state="published", tags=tags, format="markdown",
                         caption=combined_text, data=media_paths
@@ -426,6 +482,12 @@ def post(item):
             # This completely bypasses Tumblr's broken web crawler extraction logic.
             if bsky_thumb_url:
                 logger.info(f"Uploading image-backed card proxy as Photo Post to Tumblr blog '{TUMBLR_BLOG_NAME}'")
+                if preview is not None:
+                    capture("create_photo", combined_text, {
+                        "state": "published", "tags": tags, "format": "markdown",
+                        "caption": combined_text, "source": bsky_thumb_url,
+                    }, remote_media=[bsky_thumb_url], url=target_url)
+                    return
                 response = tumblr_client.create_photo(
                     TUMBLR_BLOG_NAME,
                     state="published",
@@ -437,6 +499,12 @@ def post(item):
             else:
                 # Fallback to structural link type if no thumbnail was captured
                 logger.info(f"Uploading rich LINK post container to Tumblr blog '{TUMBLR_BLOG_NAME}'")
+                if preview is not None:
+                    capture("create_link", combined_text, {
+                        "state": "published", "tags": tags, "url": target_url,
+                        "description": combined_text,
+                    }, url=target_url)
+                    return
                 response = tumblr_client.create_link(
                     TUMBLR_BLOG_NAME,
                     state="published",
@@ -451,6 +519,12 @@ def post(item):
             combined_text = re.sub(cull_pattern, "", combined_text).rstrip()
             combined_text = re.sub(r'#(\w+)', lambda m: m.group(1), combined_text)
             
+            if preview is not None:
+                capture("create_text", combined_text, {
+                    "state": "published", "tags": tags, "format": "markdown",
+                    "body": combined_text,
+                })
+                return
             response = tumblr_client.create_text(
                 TUMBLR_BLOG_NAME, state="published", tags=tags, format="markdown",
                 body=combined_text

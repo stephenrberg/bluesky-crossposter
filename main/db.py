@@ -15,7 +15,8 @@ class Database():
         # This tracks if there have been updates to the database this run, and if not the database is not resaved at the end
         self.updated = False
         # Backup function takes a backup of the database once a day.
-        self.backup()
+        if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") != "1":
+            self.backup()
         self.read_db_file()
         self.read_cache()
         self.outputs = get_outputs()
@@ -179,6 +180,8 @@ class Database():
 
     #  Saving database to file
     def save(self):
+        if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") == "1":
+            raise RuntimeError("Database writes are disabled in preview workers")
         logger.info("Saving database")
         append_write = "w"
         for id in self.post_list:
@@ -226,6 +229,8 @@ class Database():
 
     # Saving cache to file
     def save_cache(self):
+        if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") == "1":
+            raise RuntimeError("Cache writes are disabled in preview workers")
         logger.info("Saving cache.")
         logger.debug(self.cache)
         if not self.cache:
@@ -277,7 +282,8 @@ class Database():
     def convert_db(self, db_data):
         # Making a backup of the old database before converting
         logger.info(f"Backing up database to {database_path}_old before converting.")
-        shutil.copyfile(database_path, f"{database_path}_old")
+        if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") != "1":
+            shutil.copyfile(database_path, f"{database_path}_old")
         for line in db_data:
             # Since the old format only used bluesky as input, it will always be the origin
             post = {
@@ -299,7 +305,8 @@ class Database():
                                             "failure": line["failed"]["mastodon"],
                                         }
             self.post_list[post["services"][settings.input_source]["id"]] = post
-        self.save()
+        if os.environ.get("CROSSPOSTER_PREVIEW_WORKER") != "1":
+            self.save()
 
     # Dynamically creating empty entry for a post containing every available service
     def create_entry(self):

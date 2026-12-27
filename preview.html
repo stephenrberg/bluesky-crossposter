@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crossposter Preview</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10131a; color: #e7eaf2; }
+    body { max-width: 1440px; margin: auto; padding: 1.5rem; }
+    h1 { margin-bottom: .3rem; } .subtitle { color: #a4afc2; margin-top: 0; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; padding: 1rem; background: #1b2130; border-radius: .75rem; }
+    label { display: grid; gap: .35rem; font-size: .9rem; color: #b8c2d4; }
+    label.toggle { display: flex; align-items: center; padding-bottom: .5rem; }
+    input, select, button { font: inherit; color: inherit; background: #272f40; border: 1px solid #48536a; border-radius: .4rem; padding: .5rem; }
+    input[type=number] { width: 5rem; } button { background: #3264ca; border-color: #3264ca; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: .6; cursor: wait; } input[type=checkbox] { accent-color: #6490f0; }
+    #status { min-height: 1.5rem; color: #b8c2d4; } #status.error { color: #ff9a9a; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+    .group { margin-bottom: 1.5rem; } .group h2 { font-size: 1rem; color: #a4afc2; overflow-wrap: anywhere; }
+    article { background: #1b2130; border: 1px solid #303a4d; border-radius: .75rem; padding: 1rem; min-width: 0; }
+    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .8rem; color: #a4afc2; }
+    .badge { background: #304b82; color: #e6efff; padding: .2rem .5rem; border-radius: 1rem; font-weight: 700; }
+    .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+    a { color: #91b5ff; overflow-wrap: anywhere; } .media { display: grid; gap: .5rem; margin-top: .75rem; }
+    img, video { max-width: 100%; max-height: 460px; border-radius: .4rem; object-fit: contain; background: #10131a; }
+    details { margin-top: 1rem; color: #b8c2d4; } summary { cursor: pointer; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+  </style>
+</head>
+<body>
+  <h1>Crossposter Preview</h1>
+  <p class="subtitle">Replay recent posts without publishing.</p>
+  <div class="controls">
+    <label>Posts to replay <input id="count" type="number" min="1" max="50" value="5"></label>
+    <button id="replay" type="button">Replay Last X</button>
+    <label>Platform <select id="platform">
+      <option value="all">All</option><option value="threads">Threads</option>
+      <option value="instagram">Instagram</option><option value="twitter">X</option>
+      <option value="mastodon">Mastodon</option><option value="tumblr">Tumblr</option>
+      <option value="bluesky">Bluesky</option>
+    </select></label>
+    <label class="toggle"><input id="group" type="checkbox" checked> Group by original post</label>
+  </div>
+  <p id="status" role="status">Ready to replay.</p>
+  <main id="results"></main>
+  <script>
+    const count = document.getElementById("count"), button = document.getElementById("replay");
+    const filter = document.getElementById("platform"), group = document.getElementById("group");
+    const status = document.getElementById("status"), results = document.getElementById("results");
+    const names = {twitter: "X", threads: "Threads", instagram: "Instagram", mastodon: "Mastodon", tumblr: "Tumblr", bluesky: "Bluesky"};
+    let items = [];
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+    function safeUrl(value) {
+      try {
+        const url = new URL(value, location.origin);
+        return ["http:", "https:"].includes(url.protocol) ? url : null;
+      } catch { return null; }
+    }
+    function card(item) {
+      const article = element("article"), meta = element("div", undefined, "meta");
+      meta.append(element("span", names[item.platform] || item.platform, "badge"));
+      meta.append(element("span", item.source), element("span", `${[...item.text].length} characters`));
+      const date = new Date(item.created_at);
+      meta.append(element("time", isNaN(date.valueOf()) ? item.created_at : date.toLocaleString()));
+      article.append(meta, element("p", item.text, "text"));
+      const url = item.url && safeUrl(item.url);
+      if (url) {
+        const link = element("a", item.url); link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer";
+        article.append(link);
+      }
+      if (item.media.length) {
+        const media = element("div", undefined, "media");
+        item.media.forEach(value => {
+          const url = safeUrl(value);
+          if (!url) return;
+          const video = /\.(mp4|mov|webm)$/i.test(url.pathname);
+          const node = element(video ? "video" : "img");
+          node.src = url.href;
+          if (video) { node.controls = true; node.muted = true; node.playsInline = true; }
+          else node.alt = "Post media";
+          media.append(node);
+        });
+        article.append(media);
+      }
+      const details = element("details"); details.append(element("summary", "Raw payload"), element("pre", JSON.stringify(item.raw, null, 2)));
+      article.append(details); return article;
+    }
+    function render() {
+      results.replaceChildren();
+      const visible = items.filter(item => filter.value === "all" || item.platform === filter.value);
+      if (!group.checked) {
+        const grid = element("div", undefined, "grid"); visible.forEach(item => grid.append(card(item))); results.append(grid);
+      } else {
+        const groups = new Map();
+        visible.forEach(item => {
+          const key = `${item.source}:${item.source_id}`;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(item);
+        });
+        groups.forEach((posts, key) => {
+          const section = element("section", undefined, "group"), grid = element("div", undefined, "grid");
+          section.append(element("h2", key)); posts.forEach(item => grid.append(card(item)));
+          section.append(grid); results.append(section);
+        });
+      }
+    }
+    filter.addEventListener("change", render); group.addEventListener("change", render);
+    button.addEventListener("click", async () => {
+      button.disabled = true; button.textContent = "Replaying..."; status.className = ""; status.textContent = "Fetching and formatting posts...";
+      try {
+        const requested = Number.isFinite(count.valueAsNumber) ? count.valueAsNumber : 5;
+        count.value = Math.max(1, Math.min(50, Math.trunc(requested)));
+        const response = await fetch("/api/replay", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({count: Number(count.value)})});
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.detail || `HTTP ${response.status}`);
+        }
+        items = await response.json(); render(); status.textContent = `${items.length} preview items.`;
+      } catch (error) {
+        status.className = "error"; status.textContent = `Replay failed: ${error.message}`;
+      } finally {
+        button.disabled = false; button.textContent = "Replay Last X";
+      }
+    });
+  </script>
+</body>
+</html>

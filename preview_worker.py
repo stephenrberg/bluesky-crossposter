@@ -1,0 +1,24 @@
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+os.environ["CROSSPOSTER_PREVIEW_WORKER"] = "1"
+os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+
+if __name__ == "__main__":
+    try:
+        from input.fetch import get_posts
+        from main.preview import PreviewCollector
+        from output.send import send_posts
+
+        collector = PreviewCollector()
+        queues = get_posts(preview=collector, count=int(sys.argv[1]))
+        send_posts(queues, preview=collector)
+        print("\n__PREVIEW_RESULT__" + json.dumps(collector.items))
+    except Exception as exc:
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        error = f"{type(exc).__name__} at {Path(frame.filename).name}:{frame.lineno}"
+        print("\n__PREVIEW_ERROR__" + json.dumps(error), file=sys.stderr)
+        raise SystemExit(1) from exc
