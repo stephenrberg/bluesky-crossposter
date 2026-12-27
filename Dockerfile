@@ -13,8 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy source to app directory
 COPY . .
 
-# Make sure run script is executable
-RUN chmod +rxxx ./run.sh
+# Make sure run script is executable and has Unix line endings (Windows checkouts may use CRLF)
+RUN sed -i 's/\r$//' ./run.sh && chmod +rxxx ./run.sh
 
 EXPOSE 8099
 
