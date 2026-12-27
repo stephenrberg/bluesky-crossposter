@@ -1,5 +1,7 @@
 import importlib.util
+import io
 import os
+import runpy
 import sys
 import types
 import unittest
@@ -19,6 +21,28 @@ def load_module(name, path):
 
 
 class PipelinePreviewTests(unittest.TestCase):
+    def test_url_worker_dispatches_only_selected_platforms(self):
+        fetch = types.ModuleType("input.fetch")
+        fetch.get_posts = MagicMock(return_value={
+            "twitter": ["x"], "mastodon": ["m"], "tumblr": ["t"],
+        })
+        preview = types.ModuleType("main.preview")
+        preview.PreviewCollector = MagicMock(return_value=types.SimpleNamespace(items=[]))
+        send = types.ModuleType("output.send")
+        send.send_posts = MagicMock()
+        modules = {"input.fetch": fetch, "main.preview": preview, "output.send": send}
+        cases = [
+            (["--platform", "twitter", "--platform", "tumblr"], {"twitter": ["x"], "tumblr": ["t"]}),
+            (["--platform", "all"], {"twitter": ["x"], "mastodon": ["m"], "tumblr": ["t"]}),
+        ]
+        for arguments, expected in cases:
+            with self.subTest(arguments=arguments), patch.dict(sys.modules, modules), \
+                    patch.dict(os.environ), patch.object(sys, "argv", ["preview_worker.py", "--url", "post", *arguments]), \
+                    patch.object(sys, "stdin", io.StringIO("{}")), patch.object(sys, "stdout", io.StringIO()):
+                send.send_posts.reset_mock()
+                runpy.run_path(str(ROOT / "preview_worker.py"), run_name="__main__")
+                send.send_posts.assert_called_once_with(expected, preview=preview.PreviewCollector.return_value)
+
     def test_fetch_bypasses_seen_ids_limits_and_state_writes(self):
         settings_package = types.ModuleType("settings")
         settings_package.__path__ = []

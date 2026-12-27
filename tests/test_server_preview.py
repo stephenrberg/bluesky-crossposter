@@ -144,6 +144,35 @@ class PreviewServerTests(unittest.TestCase):
         self.assertEqual(arguments[-2:], ["--platform", "twitter"])
         self.assertIn("at://did:plc:abc/app.bsky.feed.post/3kx", arguments)
 
+    def test_preview_url_passes_selected_platforms_and_preserves_legacy_default(self):
+        url = "at://did:plc:abc/app.bsky.feed.post/3kx"
+        with patch.object(preview_server, "run_preview_worker", return_value=[]) as worker:
+            client = TestClient(preview_server.app)
+            response = client.post("/api/preview-url", json={
+                "url": url, "platforms": ["x", "mastodon", "twitter"],
+            })
+            self.assertEqual(response.status_code, 200)
+            worker.assert_called_with(
+                ["--url", url, "--platform", "twitter", "--platform", "mastodon"], "Preview")
+            response = client.post("/api/preview-url", json={"url": url})
+            self.assertEqual(response.status_code, 200)
+            worker.assert_called_with(["--url", url, "--platform", "all"], "Preview")
+            response = client.post("/api/preview-url", json={
+                "url": url, "platforms": ["x", "all"],
+            })
+            self.assertEqual(response.status_code, 200)
+            worker.assert_called_with(["--url", url, "--platform", "all"], "Preview")
+
+    def test_preview_url_rejects_empty_or_unknown_platform_lists(self):
+        url = "at://did:plc:abc/app.bsky.feed.post/3kx"
+        with patch.object(preview_server, "run_preview_worker") as worker:
+            client = TestClient(preview_server.app)
+            for platforms in ([], ["twitter", "unknown"]):
+                with self.subTest(platforms=platforms):
+                    response = client.post("/api/preview-url", json={"url": url, "platforms": platforms})
+                    self.assertEqual(response.status_code, 422)
+            worker.assert_not_called()
+
 
 class ParsePostUrlTests(unittest.TestCase):
     def test_accepts_bsky_app_urls_and_at_uris(self):

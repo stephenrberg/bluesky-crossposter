@@ -12,6 +12,29 @@ $keepItems = @(
     "cookies.json"
 )
 
+function Sync-PreviewHandles($localAuth, $restoredAuth) {
+    $names = 'TWITTER|MASTODON|THREADS|TUMBLR|INSTAGRAM|BLUESKY'
+    $pattern = "(?m)^PREVIEW_(?:$names)_HANDLE[ \t]*=[^\r\n]*"
+    $localText = [System.IO.File]::ReadAllText($localAuth)
+    $restoredText = [System.IO.File]::ReadAllText($restoredAuth)
+    $lines = [regex]::Matches($localText, $pattern)
+    if ($lines.Count -eq 0) { return }
+    $newline = if ($restoredText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    foreach ($line in $lines) {
+        $assignment = $line.Value
+        $name = ($assignment -split '[ \t=]', 2)[0]
+        $target = "(?m)^$name[ \t]*=[^\r\n]*"
+        if ([regex]::IsMatch($restoredText, $target)) {
+            $restoredText = [regex]::Replace($restoredText, $target,
+                [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $assignment })
+        } else {
+            if (-not $restoredText.EndsWith("`n")) { $restoredText += $newline }
+            $restoredText += $assignment + $newline
+        }
+    }
+    [System.IO.File]::WriteAllText($restoredAuth, $restoredText, (New-Object System.Text.UTF8Encoding $false))
+}
+
 function Get-ContainerId {
     Set-Location $baseDir
     docker compose ps -q crossposter | Select-Object -First 1
@@ -37,6 +60,8 @@ foreach ($item in $keepItems) {
         throw "Failed to copy $item from the container. Nothing was rebuilt."
     }
 }
+
+Sync-PreviewHandles (Join-Path $baseDir "settings\auth.py") (Join-Path $stagingDir "settings\auth.py")
 
 Set-Location $baseDir
 Write-Host "`nRebuilding with docker compose..." -ForegroundColor Magenta

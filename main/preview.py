@@ -44,13 +44,14 @@ class PreviewCollector:
             url = next((candidate for candidate in item["post"].info.get("urls", []) if candidate in text), None)
         embed = item["post"].info.get("embed") or {}
         external = embed.get("external") or {} if isinstance(embed, dict) else {}
+        author = item["post"].info.get("preview_author") or {}
         configured_handles = {
             "bluesky": getattr(auth, "BSKY_HANDLE", ""),
             "mastodon": getattr(auth, "MASTODON_HANDLE", ""),
             "tumblr": getattr(auth, "TUMBLR_BLOG_NAME", ""),
         }
         handle = (raw.get("handle") or raw.get("username") or
-                  os.environ.get(f"PREVIEW_{platform.upper()}_HANDLE") or
+                  getattr(auth, f"PREVIEW_{platform.upper()}_HANDLE", "") or
                   configured_handles.get(platform) or "")
         if platform == "mastodon" and handle and "@" not in handle.lstrip("@"):
             instance = getattr(auth, "MASTODON_INSTANCE", "")
@@ -73,5 +74,6 @@ class PreviewCollector:
             "tags": raw.get("tags") if isinstance(raw.get("tags"), list) else [],
             "handle": handle,
             "display_name": raw.get("display_name") or os.environ.get(
-                f"PREVIEW_{platform.upper()}_DISPLAY_NAME", "") or handle,
+                f"PREVIEW_{platform.upper()}_DISPLAY_NAME", "") or author.get("display_name") or handle,
+            "avatar": os.environ.get(f"PREVIEW_{platform.upper()}_AVATAR", "") or author.get("avatar") or "",
         })

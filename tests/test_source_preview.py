@@ -43,7 +43,8 @@ class SourcePreviewTests(unittest.TestCase):
             record = types.SimpleNamespace(created_at=created_at, text=cid, reply=None,
                                            facets=None, embed=None, langs=["en"])
             post = types.SimpleNamespace(cid=cid, uri="at://example/" + cid,
-                                         author=types.SimpleNamespace(handle=author, did="did:example:me"),
+                                         author=types.SimpleNamespace(handle=author, did="did:example:me",
+                                                                      display_name="Example", avatar="https://example.com/avatar.jpg"),
                                          record=record, embed=None, threadgate=None)
             return types.SimpleNamespace(post=post, reason=None)
 
@@ -64,6 +65,9 @@ class SourcePreviewTests(unittest.TestCase):
             posts = bluesky.get_posts(dry_run=True, count=2)
 
         self.assertEqual(list(posts), ["old", "new"])
+        self.assertEqual(posts["new"].info["preview_author"], {
+            "handle": "me.example", "display_name": "Example", "avatar": "https://example.com/avatar.jpg",
+        })
         connections.bsky_connect.assert_called_once_with(dry_run=True)
         self.assertEqual(client.app.bsky.feed.get_author_feed.call_count, 2)
         db_module.database.posted.assert_not_called()

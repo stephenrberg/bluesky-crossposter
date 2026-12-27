@@ -61,18 +61,38 @@ privacy filters. Scheduled polling continues independently during replay.
 Review-site links are shown as part of their original source
 posts; this repository does not fetch those sites' RSS feeds directly. Preview
 media is temporary and is cleared by the next replay.
+The platform checkboxes filter displayed cards. URL previews only prepare the
+selected platforms; preview the URL again after selecting additional ones.
 Raw previews omit credentials; IDs and upload URLs that would only exist after
 publishing are represented by placeholders or local preview URLs.
 
 Preview link cards fetch public page metadata from linked sites, which can see
 the server's IP address. Fetches time out and failures are cached in memory
 alongside successful cards until the preview server restarts or the cache fills.
-Private-network link targets are not fetched. Card identity can be configured
-with `PREVIEW_<PLATFORM>_HANDLE` and `PREVIEW_<PLATFORM>_DISPLAY_NAME`
-environment variables, where the platform is `TWITTER`, `MASTODON`, `THREADS`,
-`TUMBLR`, `INSTAGRAM`, or `BLUESKY`. When no preview handle is set, the
+Private-network link targets are not fetched. Set `PREVIEW_<PLATFORM>_HANDLE`
+in `settings/auth.py` to configure card handles, where the platform is
+`TWITTER`, `MASTODON`, `THREADS`, `TUMBLR`, `INSTAGRAM`, or `BLUESKY`.
+Rebuild the container after changing these values. Display names and avatars
+can still be configured with the `PREVIEW_<PLATFORM>_DISPLAY_NAME` and
+`PREVIEW_<PLATFORM>_AVATAR` environment variables (avatars use HTTP(S) URLs).
+`REBUILD.ps1` preserves the container's other auth settings and copies these
+preview handles from the local auth file.
+When no preview handle is set, the
 configured Bluesky handle, Mastodon handle/instance, or Tumblr blog name is used
 for its respective platform when available.
+For Bluesky input, the source author's display name and avatar are used as
+fallbacks on preview cards; destination handles are not inferred from Bluesky.
+Avatar URLs are loaded by the browser and therefore disclose its IP address to
+the image host. A missing or failed avatar falls back to an initial.
+X cards hide a trailing URL when its link card is shown; the original
+text remains in the raw payload and character count.
+Mastodon cards shorten displayed links and show a trailing hashtag-only line as
+chips; the full links and original post text are preserved.
+Tumblr previews place photo media before the caption and link images to the
+source URL when available. The publisher does not explicitly set a photo
+click-through URL on Tumblr.
+Instagram previews display the processed upload's aspect ratio without a
+second crop.
 Bluesky's raw preview uses the fetched image URL as the external thumbnail
 placeholder; the actual published post uploads its own image blob.
 

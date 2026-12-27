@@ -20,6 +20,41 @@ def load_module(name, path):
 
 
 class TwitterPreviewTests(unittest.TestCase):
+    def test_preview_identity_uses_source_profile_and_platform_overrides(self):
+        settings_package = types.ModuleType("settings")
+        settings_package.__path__ = []
+        settings = types.ModuleType("settings.settings")
+        settings.input_source = "bluesky"
+        settings_package.settings = settings
+        auth = types.ModuleType("settings.auth")
+        modules = {"settings": settings_package, "settings.settings": settings, "settings.auth": auth}
+        with patch.dict(sys.modules, modules), patch.dict("os.environ", {}, clear=True):
+            preview = load_module("test_identity_collector", "main/preview.py")
+            with tempfile.TemporaryDirectory() as directory:
+                collector = preview.PreviewCollector(directory)
+                post = types.SimpleNamespace(info={
+                    "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    "preview_author": {"handle": "me.bsky.social", "display_name": "Source Name",
+                                       "avatar": "https://example.com/source.jpg"},
+                })
+                item = {"id": "1", "post": post}
+                collector.add("twitter", item, "Text", None, [], {})
+                self.assertEqual(collector.items[-1]["display_name"], "Source Name")
+                self.assertEqual(collector.items[-1]["avatar"], "https://example.com/source.jpg")
+                self.assertEqual(collector.items[-1]["handle"], "")
+                auth.PREVIEW_TWITTER_HANDLE = "target"
+                with patch.dict("os.environ", {
+                    "PREVIEW_TWITTER_HANDLE": "ignored",
+                    "PREVIEW_TWITTER_DISPLAY_NAME": "Target Name",
+                    "PREVIEW_TWITTER_AVATAR": "https://example.com/target.jpg",
+                }):
+                    collector.add("twitter", item, "Text", None, [], {})
+                self.assertEqual(collector.items[-1]["handle"], "target")
+                self.assertEqual(collector.items[-1]["display_name"], "Target Name")
+                self.assertEqual(collector.items[-1]["avatar"], "https://example.com/target.jpg")
+                collector.add("twitter", item, "Text", None, [], {"username": "payload"})
+                self.assertEqual(collector.items[-1]["handle"], "payload")
+
     def test_preview_formats_posts_without_dispatch_or_state_changes(self):
         settings_package = types.ModuleType("settings")
         settings_package.__path__ = []

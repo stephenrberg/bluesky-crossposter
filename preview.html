@@ -9,45 +9,67 @@
     body { max-width: 1440px; margin: auto; padding: 1.5rem; }
     h1 { margin-bottom: .3rem; } .subtitle { color: #a4afc2; margin-top: 0; }
     .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; padding: 1rem; background: #1b2130; border-radius: .75rem; }
+    .platforms { display: flex; flex-wrap: wrap; gap: .5rem .8rem; border: 0; padding: 0; margin: 0; }
+    .platforms legend { color: #b8c2d4; font-size: .9rem; margin-bottom: .35rem; }
+    .platforms label { display: flex; align-items: center; gap: .3rem; }
     label { display: grid; gap: .35rem; font-size: .9rem; color: #b8c2d4; }
     label.toggle { display: flex; align-items: center; padding-bottom: .5rem; }
     input, select, button { font: inherit; color: inherit; background: #272f40; border: 1px solid #48536a; border-radius: .4rem; padding: .5rem; }
     input[type=number] { width: 5rem; } #url { width: 24rem; max-width: 100%; } button { background: #3264ca; border-color: #3264ca; cursor: pointer; font-weight: 600; }
     button:disabled { opacity: .6; cursor: wait; } input[type=checkbox] { accent-color: #6490f0; }
     #status { min-height: 1.5rem; color: #b8c2d4; } #status.error { color: #ff9a9a; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
     .group { margin-bottom: 1.5rem; } .group h2 { font-size: 1rem; color: #a4afc2; overflow-wrap: anywhere; }
     article { --accent: #90b8ff; --muted: #8895a4; background: #101820; border: 1px solid #303a4d; border-radius: .8rem; min-width: 0; overflow: hidden; color: #f0f3f5; }
     article.twitter { --accent: #1d9bf0; --muted: #71767b; background: #000; border-color: #2f3336; }
-    article.mastodon { --accent: #8c8dff; --muted: #a8adba; background: #282c37; border-color: #393f50; }
+    article.mastodon { --accent: #c8bbf4; --muted: #a8a8b5; background: #111119; border-color: #30303e; }
     article.threads { --accent: #f3f3f3; --muted: #777; background: #101010; border-color: #303030; }
-    article.tumblr { --accent: #79baff; --muted: #a6b6c8; background: #001935; border-color: #263d55; }
-    article.instagram { --accent: #e0b5ff; --muted: #a8a8a8; background: #121212; border-color: #363636; }
+    article.tumblr { --accent: #f0f3f5; --muted: #929292; background: #161616; border-color: #292929; }
+    article.instagram { --accent: #6e8cff; --muted: #a8a8a8; background: #0c1014; border-color: #363636; }
     article.bluesky { --accent: #58a6ff; --muted: #8a9ba8; background: #101b24; border-color: #30404d; }
     .post { padding: .95rem; } .post-header { display: flex; gap: .7rem; align-items: flex-start; min-width: 0; }
     .avatar { flex: 0 0 2.5rem; height: 2.5rem; border-radius: 50%; display: grid; place-items: center; background: #344a60; color: white; font-weight: 700; }
-    .mastodon .avatar, .tumblr .avatar { border-radius: .35rem; } .tumblr .avatar { background: #34516e; }
+    img.avatar { width: 2.5rem; object-fit: cover; }
     .identity { min-width: 0; line-height: 1.3; } .identity strong, .identity span { overflow-wrap: anywhere; }
     .identity strong { font-size: .94rem; } .identity .handle, .timestamp { color: var(--muted); font-size: .83rem; }
     .mastodon .handle { display: block; } .timestamp { margin-left: .35rem; }
-    .post-content { min-width: 0; } .twitter .post-content, .threads .post-content, .bluesky .post-content { margin-left: 3.2rem; }
-    .threads .post-content { border-left: 2px solid #333; margin-left: 1.2rem; padding-left: 1.9rem; }
+    .post-content { min-width: 0; } .mastodon .post-content, .threads .post-content, .bluesky .post-content { margin-left: 3.2rem; }
     .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.48; margin: .55rem 0; font-size: .95rem; }
     article a { color: var(--accent); overflow-wrap: anywhere; text-decoration: none; } article a:hover { text-decoration: underline; }
-    .topic { display: inline-block; border: 1px solid #444; border-radius: 1rem; padding: .2rem .6rem; font-size: .8rem; color: #dedede; margin-top: .5rem; }
+    .threads .topic-header { color: #f3f3f3; font-weight: 600; }
+    .threads .text a { color: #0095f6; }
     .media { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(100%, 1fr); overflow-x: auto; gap: .2rem; margin-top: .7rem; border-radius: .7rem; }
     .media img, .media video { display: block; width: 100%; max-height: 460px; object-fit: contain; background: #080d13; }
-    .instagram .media img, .instagram .media video { aspect-ratio: 1; object-fit: cover; }
-    .tumblr .media { border-radius: 0; } .tumblr .media img, .tumblr .media video { max-height: 550px; }
+    .instagram .post-header { align-items: center; padding-bottom: .8rem; }
+    .instagram .media { margin: 0 -.95rem; border-radius: 0; }
+    .instagram .media img, .instagram .media video { max-height: none; height: auto; object-fit: contain; }
+    .instagram .post-timestamp { display: block; color: var(--muted); font-size: .83rem; margin-top: .8rem; }
+    .tumblr .media { border-radius: .2rem; } .tumblr .media img, .tumblr .media video { max-height: 550px; }
+    .tumblr .timestamp { display: block; margin-left: 0; }
+    .tumblr .text a { text-decoration: underline; }
+    .tumblr .tags { margin-top: 1.5rem; gap: .7rem; }
     .attachment { display: block; margin-top: .7rem; border: 1px solid #37434e; border-radius: .85rem; overflow: hidden; color: inherit; background: #17212b; }
     .twitter .attachment { background: #000; border-color: #2f3336; }
-    .mastodon .attachment { background: #313543; border-color: #464b5b; }
+    .mastodon .attachment { background: #111119; border-color: #30303e; }
     .threads .attachment, .instagram .attachment { background: #1a1a1a; border-color: #333; }
-    .tumblr .attachment { background: #1b2735; } .attachment:hover { text-decoration: none; filter: brightness(1.1); }
+    .attachment:hover { text-decoration: none; filter: brightness(1.1); }
     .attachment img { display: block; width: 100%; max-height: 200px; object-fit: cover; background: #10131a; }
     .attachment-copy { padding: .7rem .8rem; } .attachment-domain { color: var(--muted); font-size: .8rem; }
     .attachment-title { color: #f0f3f5; font-weight: 600; margin-top: .2rem; }
     .attachment-description { color: var(--muted); font-size: .83rem; margin-top: .2rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .mastodon .attachment img { max-height: none; aspect-ratio: 1.91; object-fit: cover; }
+    .mastodon .attachment-description { -webkit-line-clamp: 1; }
+    .mastodon .tags { gap: .3rem; margin-top: .35rem; }
+    .mastodon .tags a { color: #e7e7ef; background: #1c1c27; padding: .15rem .5rem; border-radius: 1rem; font-weight: 600; }
+    .twitter .handle { display: block; }
+    .twitter .post-content .text { font-size: 1.05rem; }
+    .twitter .post-timestamp { display: block; color: var(--muted); font-size: .83rem; margin-top: .8rem; }
+    .twitter .attachment-image { position: relative; }
+    .twitter .attachment-image img { max-height: none; aspect-ratio: 1.91; object-fit: cover; }
+    .twitter .attachment-image .attachment-title { position: absolute; bottom: .6rem; left: .6rem; right: .6rem; margin: 0; padding: .15rem .4rem; width: fit-content; max-width: calc(100% - 1.2rem); box-sizing: border-box; background: #000c; border-radius: .25rem; font-size: .8rem; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .twitter .attachment-with-image { border: 0; border-radius: 0; overflow: visible; }
+    .twitter .attachment-with-image .attachment-image { border: 1px solid #2f3336; border-radius: .85rem; overflow: hidden; }
+    .twitter .attachment-with-image .attachment-copy { padding: .35rem 0 0; }
     .tags { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; font-size: .85rem; }
     .tags a { color: var(--muted); } .debug { padding: .5rem .95rem; border-top: 1px solid #ffffff16; color: var(--muted); font-size: .75rem; }
     .debug-line { display: flex; justify-content: space-between; gap: .5rem; } .badge { border: 1px solid #ffffff25; border-radius: 1rem; padding: .1rem .45rem; }
@@ -62,12 +84,15 @@
     <button id="replay" type="button">Replay Last X</button>
     <label>Bluesky post URL <input id="url" type="text" placeholder="https://bsky.app/profile/.../post/..."></label>
     <button id="preview-url" type="button">Preview URL</button>
-    <label>Platform <select id="platform">
-      <option value="all">All</option><option value="threads">Threads</option>
-      <option value="instagram">Instagram</option><option value="twitter">X</option>
-      <option value="mastodon">Mastodon</option><option value="tumblr">Tumblr</option>
-      <option value="bluesky">Bluesky</option>
-    </select></label>
+    <fieldset id="platforms" class="platforms">
+      <legend>Platforms <small>(rerun URL preview after selecting more)</small></legend>
+      <label><input type="checkbox" name="platform" value="threads" checked> Threads</label>
+      <label><input type="checkbox" name="platform" value="instagram" checked> Instagram</label>
+      <label><input type="checkbox" name="platform" value="twitter" checked> X</label>
+      <label><input type="checkbox" name="platform" value="mastodon" checked> Mastodon</label>
+      <label><input type="checkbox" name="platform" value="tumblr" checked> Tumblr</label>
+      <label><input type="checkbox" name="platform" value="bluesky" checked> Bluesky</label>
+    </fieldset>
     <label class="toggle"><input id="group" type="checkbox" checked> Group by original post</label>
   </div>
   <p id="status" role="status">Ready to replay.</p>
@@ -75,7 +100,7 @@
   <script>
     const count = document.getElementById("count"), button = document.getElementById("replay");
     const urlInput = document.getElementById("url"), previewButton = document.getElementById("preview-url");
-    const filter = document.getElementById("platform"), group = document.getElementById("group");
+    const platforms = document.getElementById("platforms"), group = document.getElementById("group");
     const status = document.getElementById("status"), results = document.getElementById("results");
     const names = {twitter: "X", threads: "Threads", instagram: "Instagram", mastodon: "Mastodon", tumblr: "Tumblr", bluesky: "Bluesky"};
     let items = [];
@@ -128,7 +153,9 @@
           if (/^https?:/i.test(token)) {
             const trailing = token.match(/[.,!?;:)\]}]+$/);
             if (trailing) { suffix = trailing[0]; token = token.slice(0, -suffix.length); }
-            fragment.append(link(token, token));
+            const label = ["twitter", "mastodon", "threads"].includes(platform)
+              ? displayLinkLabel(token, platform) : token;
+            fragment.append(link(label, token));
           } else {
             fragment.append(link(token, socialUrl(platform, token)));
           }
@@ -138,6 +165,43 @@
       }
       fragment.append(document.createTextNode(text.slice(offset)));
       return fragment;
+    }
+    function displayLinkLabel(url, platform) {
+      const label = url.replace(/^https?:\/\/(?:www\.)?/i, "");
+      const characters = [...label];
+      const limit = platform === "mastodon" ? 30 : platform === "threads" ? 19 : Infinity;
+      return characters.length > limit ? characters.slice(0, limit).join("") + "…" : label;
+    }
+    function threadsDisplayText(text, topic) {
+      if (!topic || text.split(/\r?\n/).some(line => line.trim().toLowerCase() === topic.toLowerCase())) return text;
+      const urlLine = /(?:^|\n)[ \t]*https?:\/\/\S+/i.exec(text);
+      if (!urlLine) return [text.trimEnd(), topic].filter(Boolean).join("\n\n");
+      const before = text.slice(0, urlLine.index).trimEnd();
+      const after = text.slice(urlLine.index).trimStart();
+      return [before, topic, after].filter(Boolean).join("\n\n");
+    }
+    function mastodonText(text) {
+      const match = text.match(/(?:^|\n)[ \t]*(#[\p{L}\p{N}_]+(?:[ \t]+#[\p{L}\p{N}_]+)*)[ \t\r\n]*$/u);
+      return match
+        ? {text: text.slice(0, match.index).trimEnd(), tags: match[1].split(/[ \t]+/)}
+        : {text, tags: []};
+    }
+    function relativeTime(date, now = Date.now()) {
+      if (isNaN(date.valueOf()) || date.valueOf() > now) return null;
+      const seconds = Math.floor((now - date.valueOf()) / 1000);
+      if (seconds < 60) return "now";
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+      if (seconds < 604800) return `${Math.floor(seconds / 86400)}d`;
+      return date.toLocaleDateString();
+    }
+    function instagramTime(date, now = Date.now()) {
+      if (isNaN(date.valueOf()) || date.valueOf() > now) return null;
+      const seconds = Math.floor((now - date.valueOf()) / 1000);
+      if (seconds < 60) return "just now";
+      const unit = seconds < 3600 ? "minute" : seconds < 86400 ? "hour" : "day";
+      const duration = unit === "minute" ? 60 : unit === "hour" ? 3600 : 86400;
+      return new Intl.RelativeTimeFormat(undefined, {numeric: "always"}).format(-Math.floor(seconds / duration), unit);
     }
     function renderFacets(text, facets) {
       if (!Array.isArray(facets) || !facets.length) return renderText(text, "bluesky");
@@ -165,7 +229,7 @@
         return renderText(text, "bluesky");
       }
     }
-    function mediaBlock(values) {
+    function mediaBlock(values, imageLink) {
       const media = element("div", undefined, "media");
       (values || []).forEach(value => {
         const url = safeUrl(value);
@@ -175,57 +239,115 @@
         node.src = url.href;
         if (video) { node.controls = true; node.muted = true; node.playsInline = true; }
         else { node.alt = "Post media"; node.loading = "lazy"; }
-        media.append(node);
+        if (!video && imageLink && safeUrl(imageLink)) {
+          const anchor = link("", imageLink);
+          anchor.append(node); media.append(anchor);
+        } else media.append(node);
       });
       return media;
     }
-    function attachment(card) {
+    function attachment(card, platform) {
       const url = card && safeUrl(card.url);
       if (!url) return null;
       const node = link("", url.href, "attachment");
       const image = card.image && safeUrl(card.image);
       if (image) {
+        const imageContainer = element("div", undefined, "attachment-image");
         const thumbnail = element("img"); thumbnail.src = image.href;
-        thumbnail.alt = ""; thumbnail.loading = "lazy"; node.append(thumbnail);
+        thumbnail.alt = ""; thumbnail.loading = "lazy"; imageContainer.append(thumbnail);
+        if (platform === "twitter") {
+          node.classList.add("attachment-with-image");
+          if (card.title) imageContainer.append(element("div", card.title, "attachment-title"));
+        }
+        node.append(imageContainer);
       }
       const copy = element("div", undefined, "attachment-copy");
-      copy.append(element("div", card.domain || url.hostname, "attachment-domain"));
-      if (card.title) copy.append(element("div", card.title, "attachment-title"));
-      if (card.description) copy.append(element("div", card.description, "attachment-description"));
+      copy.append(element("div", `${platform === "twitter" && image ? "From " : ""}${card.domain || url.hostname}`, "attachment-domain"));
+      if (card.title && !(platform === "twitter" && image)) copy.append(element("div", card.title, "attachment-title"));
+      if (card.description && !(platform === "twitter" && image)) copy.append(element("div", card.description, "attachment-description"));
       node.append(copy); return node;
+    }
+    function twitterText(text, card) {
+      if (!card || !safeUrl(card.url)) return text;
+      const match = text.match(/(?:^|\s)(https?:\/\/\S+)\s*$/);
+      if (!match || match[1] !== card.url) return text;
+      return text.slice(0, match.index).trimEnd();
     }
     function card(item) {
       const platform = item.platform, article = element("article", undefined, platform);
       const post = element("div", undefined, "post"), header = element("div", undefined, "post-header");
       const handle = (item.handle || "").replace(/^@/, "");
       const display = item.display_name || handle || names[platform] || platform;
-      header.append(element("div", display.charAt(0).toUpperCase(), "avatar"));
+      const avatarUrl = item.avatar && safeUrl(item.avatar);
+      const fallbackAvatar = () => element("div", display.charAt(0).toUpperCase(), "avatar");
+      if (avatarUrl) {
+        const avatar = element("img", undefined, "avatar");
+        avatar.src = avatarUrl.href; avatar.alt = ""; avatar.loading = "lazy";
+        avatar.addEventListener("error", () => avatar.replaceWith(fallbackAvatar()), {once: true});
+        header.append(avatar);
+      } else header.append(fallbackAvatar());
       const identity = element("div", undefined, "identity");
-      identity.append(element("strong", display));
-      if (handle) identity.append(element("span", ` @${handle}`, "handle"));
+      identity.append(element("strong", ["threads", "tumblr", "instagram"].includes(platform) && handle ? handle : display));
       const date = new Date(item.created_at);
-      identity.append(element("time", isNaN(date.valueOf()) ? item.created_at : date.toLocaleString(), "timestamp"));
+      const timestamp = isNaN(date.valueOf()) ? item.created_at : date.toLocaleString();
+      if (platform === "threads" && item.topic_tag) {
+        identity.append(document.createTextNode(" › "),
+          link(item.topic_tag, socialUrl("threads", `#${item.topic_tag}`), "topic-header"));
+      }
+      if (platform === "mastodon") {
+        const time = element("time", ` · ${relativeTime(date) || timestamp}`, "timestamp");
+        time.title = timestamp;
+        identity.append(time);
+      }
+      if (handle && !["threads", "tumblr", "instagram"].includes(platform)) {
+        const handleNode = element("span", ` @${platform === "mastodon" ? handle.split("@")[0] : handle}`, "handle");
+        if (platform === "mastodon") handleNode.title = `@${handle}`;
+        identity.append(handleNode);
+      }
+      if (!["twitter", "mastodon", "instagram"].includes(platform)) {
+        const label = platform === "tumblr" ? relativeTime(date) || timestamp
+          : platform === "threads" && !isNaN(date.valueOf())
+            ? date.toLocaleDateString(undefined, {year: "2-digit", month: "numeric", day: "numeric"}) : timestamp;
+        const time = element("time", label, "timestamp");
+        if (platform === "threads" || platform === "tumblr") time.title = timestamp;
+        identity.append(time);
+      }
       header.append(identity); post.append(header);
       const content = element("div", undefined, "post-content");
-      if (item.topic_tag && platform === "threads") content.append(element("span", `#${item.topic_tag}`, "topic"));
       const text = element("p", undefined, "text");
       if (platform === "instagram" && handle) text.append(element("strong", `${handle} `));
-      text.append(platform === "bluesky" ? renderFacets(item.text || "", item.raw && item.raw.facets) : renderText(item.text || "", platform));
       const external = platform === "bluesky" && item.raw && item.raw.embed && item.raw.embed.external;
       const values = external && item.link_card ? (item.media || []).filter(value => value !== external.thumb) : item.media;
-      const media = mediaBlock(values);
-      if (platform === "instagram" && media.hasChildNodes()) content.append(media);
+      const media = mediaBlock(values, platform === "tumblr" ? item.url : null);
+      const cardData = platform === "tumblr" || (media.hasChildNodes() && ["twitter", "mastodon", "threads", "instagram"].includes(platform)) ? null
+        : item.link_card && external && !item.link_card.image
+          ? {...item.link_card, image: external.thumb} : item.link_card;
+      const mastodon = platform === "mastodon" ? mastodonText(item.text || "") : null;
+      const displayedText = platform === "twitter" ? twitterText(item.text || "", cardData)
+        : platform === "threads" ? threadsDisplayText(item.text || "", item.topic_tag)
+          : mastodon ? mastodon.text : item.text || "";
+      text.append(platform === "bluesky" ? renderFacets(displayedText, item.raw && item.raw.facets) : renderText(displayedText, platform));
+      if (["instagram", "tumblr"].includes(platform) && media.hasChildNodes()) content.append(media);
       content.append(text);
-      if (platform !== "instagram" && media.hasChildNodes()) content.append(media);
-      const cardData = item.link_card && external && !item.link_card.image
-        ? {...item.link_card, image: external.thumb} : item.link_card;
-      const cardNode = attachment(cardData);
+      if (!["instagram", "tumblr"].includes(platform) && media.hasChildNodes()) content.append(media);
+      const cardNode = attachment(cardData, platform);
       if (cardNode) content.append(cardNode);
-      else if (item.url && !(item.text || "").includes(item.url)) content.append(link(item.url, item.url));
+      else if (platform !== "instagram" && item.url && !(item.text || "").includes(item.url)) content.append(link(item.url, item.url));
+      if (mastodon && mastodon.tags.length) {
+        const tags = element("div", undefined, "tags");
+        mastodon.tags.forEach(tag => tags.append(link(tag, socialUrl(platform, tag))));
+        content.append(tags);
+      }
       if (platform === "tumblr" && Array.isArray(item.tags) && item.tags.length) {
         const tags = element("div", undefined, "tags");
         item.tags.forEach(tag => tags.append(link(`#${tag}`, socialUrl(platform, `#${tag}`))));
         content.append(tags);
+      }
+      if (platform === "twitter") content.append(element("time", timestamp, "post-timestamp"));
+      if (platform === "instagram") {
+        const time = element("time", instagramTime(date) || timestamp, "post-timestamp");
+        time.title = timestamp;
+        content.append(time);
       }
       post.append(content); article.append(post);
       const debug = element("div", undefined, "debug"), line = element("div", undefined, "debug-line");
@@ -235,9 +357,13 @@
       details.append(element("summary", "Raw payload"), element("pre", JSON.stringify(item.raw, null, 2)));
       debug.append(line, details); article.append(debug); return article;
     }
+    function selectedPlatforms() {
+      return [...platforms.querySelectorAll('input[name="platform"]:checked')].map(input => input.value);
+    }
     function render() {
       results.replaceChildren();
-      const visible = items.filter(item => filter.value === "all" || item.platform === filter.value);
+      const selected = new Set(selectedPlatforms());
+      const visible = items.filter(item => selected.has(item.platform));
       if (!group.checked) {
         const grid = element("div", undefined, "grid"); visible.forEach(item => grid.append(card(item))); results.append(grid);
       } else {
@@ -254,8 +380,14 @@
         });
       }
     }
-    filter.addEventListener("change", render); group.addEventListener("change", render);
+    platforms.addEventListener("change", render); group.addEventListener("change", render);
+    function requirePlatforms() {
+      if (selectedPlatforms().length) return true;
+      status.className = "error"; status.textContent = "Select at least one platform to preview.";
+      return false;
+    }
     button.addEventListener("click", () => {
+      if (!requirePlatforms()) return;
       const requested = Number.isFinite(count.valueAsNumber) ? count.valueAsNumber : 5;
       count.value = Math.max(1, Math.min(50, Math.trunc(requested)));
       runRequest(button, "Replaying...", "Replay Last X", "Replay failed", "/api/replay", {count: Number(count.value)});
@@ -266,7 +398,8 @@
         status.className = "error"; status.textContent = "Paste a Bluesky post URL to preview.";
         return;
       }
-      runRequest(previewButton, "Previewing...", "Preview URL", "Preview failed", "/api/preview-url", {url, platform: filter.value});
+      if (!requirePlatforms()) return;
+      runRequest(previewButton, "Previewing...", "Preview URL", "Preview failed", "/api/preview-url", {url, platforms: selectedPlatforms()});
     }
     previewButton.addEventListener("click", previewUrl);
     urlInput.addEventListener("keydown", event => {

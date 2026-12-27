@@ -18,15 +18,15 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser()
         parser.add_argument("count", nargs="?", type=int, default=5)
         parser.add_argument("--url")
-        parser.add_argument("--platform", default="all")
+        parser.add_argument("--platform", action="append")
         args = parser.parse_args()
 
         cached_cards = json.loads(sys.stdin.read() or "{}") if not sys.stdin.isatty() else {}
         collector = PreviewCollector(link_cards=cached_cards)
         if args.url is not None:
             queues = get_posts(preview=collector, url=args.url)
-            if args.platform != "all":
-                queues = {service: posts for service, posts in queues.items() if service == args.platform}
+            if args.platform and "all" not in args.platform:
+                queues = {service: posts for service, posts in queues.items() if service in args.platform}
         else:
             queues = get_posts(preview=collector, count=args.count)
         send_posts(queues, preview=collector)

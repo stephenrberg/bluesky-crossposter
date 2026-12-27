@@ -15,7 +15,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from main.bluesky_url import PreviewRequestError, parse_post_url
 from main.link_card import fetch_link_card, item_link_url
@@ -93,13 +93,14 @@ class ReplayRequest(BaseModel):
 
 
 PREVIEW_PLATFORMS = Literal["all", "threads", "instagram", "x", "twitter", "mastodon", "tumblr", "bluesky"]
-# Dropdown and queue names differ for X, so "x" is accepted as an alias for the "twitter" output.
+# "x" is accepted as an alias for the "twitter" output.
 PLATFORM_ALIASES = {"x": "twitter"}
 
 
 class PreviewUrlRequest(BaseModel):
     url: str
     platform: PREVIEW_PLATFORMS = "all"
+    platforms: list[PREVIEW_PLATFORMS] | None = Field(default=None, min_length=1)
 
 
 @app.get("/")
@@ -124,8 +125,14 @@ def preview_url(request: PreviewUrlRequest):
         parse_post_url(request.url)
     except PreviewRequestError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    platform = PLATFORM_ALIASES.get(request.platform, request.platform)
-    return run_preview_worker(["--url", request.url.strip(), "--platform", platform], "Preview")
+    selected = request.platforms if request.platforms is not None else [request.platform]
+    platforms = ["all"] if "all" in selected else list(dict.fromkeys(
+        PLATFORM_ALIASES.get(platform, platform) for platform in selected
+    ))
+    arguments = ["--url", request.url.strip()]
+    for platform in platforms:
+        arguments.extend(["--platform", platform])
+    return run_preview_worker(arguments, "Preview")
 
 
 def run_preview_worker(arguments, label):

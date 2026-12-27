@@ -1,5 +1,13 @@
 import os
 
+# Optional display handles for the preview dashboard (without @).
+PREVIEW_TWITTER_HANDLE = ""
+PREVIEW_MASTODON_HANDLE = ""
+PREVIEW_THREADS_HANDLE = ""
+PREVIEW_TUMBLR_HANDLE = ""
+PREVIEW_INSTAGRAM_HANDLE = ""
+PREVIEW_BLUESKY_HANDLE = ""
+
 # All necessary tokens, passwords, etc.
 # Your bluesky handle should include your instance, so for example handle.bsky.social if you are on the main one.
 BSKY_HANDLE = ""

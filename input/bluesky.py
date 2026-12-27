@@ -238,6 +238,12 @@ def get_posts(dry_run=False, count=5, url=None):
             "repost": repost,
             "created_at": created_at
         }
+        if dry_run:
+            post_info["preview_author"] = {
+                "handle": status.post.author.handle,
+                "display_name": getattr(status.post.author, "display_name", None),
+                "avatar": getattr(status.post.author, "avatar", None),
+            }
         logger.debug(post_info)
         posts.append(post_info)
     posts = sorted(posts, key=lambda d: d['created_at'])
