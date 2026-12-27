@@ -10,3 +10,4 @@ settings/*.py
 cookies.json
 token_expiry.json
 db/mentions.json
+dbhost/mentions.json
