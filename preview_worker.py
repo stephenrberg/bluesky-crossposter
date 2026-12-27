@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import sys
@@ -10,13 +11,28 @@ os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
 if __name__ == "__main__":
     try:
         from input.fetch import get_posts
+        from main.bluesky_url import PreviewRequestError
         from main.preview import PreviewCollector
         from output.send import send_posts
 
+        parser = argparse.ArgumentParser()
+        parser.add_argument("count", nargs="?", type=int, default=5)
+        parser.add_argument("--url")
+        parser.add_argument("--platform", default="all")
+        args = parser.parse_args()
+
         collector = PreviewCollector()
-        queues = get_posts(preview=collector, count=int(sys.argv[1]))
+        if args.url is not None:
+            queues = get_posts(preview=collector, url=args.url)
+            if args.platform != "all":
+                queues = {service: posts for service, posts in queues.items() if service == args.platform}
+        else:
+            queues = get_posts(preview=collector, count=args.count)
         send_posts(queues, preview=collector)
         print("\n__PREVIEW_RESULT__" + json.dumps(collector.items))
+    except PreviewRequestError as exc:
+        print("\n__PREVIEW_ERROR__" + json.dumps({"status": exc.status_code, "detail": exc.detail}), file=sys.stderr)
+        raise SystemExit(1) from exc
     except Exception as exc:
         frame = traceback.extract_tb(exc.__traceback__)[-1]
         error = f"{type(exc).__name__} at {Path(frame.filename).name}:{frame.lineno}"

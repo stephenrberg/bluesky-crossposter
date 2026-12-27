@@ -4,11 +4,16 @@ from settings import settings
 from main.functions import logger, get_outputs
 from input import bluesky, mastodon
 from main.db import database
+from main.bluesky_url import PreviewRequestError
 
 
-def get_posts(preview=None, count=5):
+def get_posts(preview=None, count=5, url=None):
     # Fetching an initial list of posts
-    if settings.input_source == "bluesky":
+    if url is not None:
+        if settings.input_source != "bluesky":
+            raise PreviewRequestError(400, "Post URL previews require the Bluesky input source")
+        posts = bluesky.get_posts(dry_run=True, url=url)
+    elif settings.input_source == "bluesky":
         posts = bluesky.get_posts(dry_run=True, count=count) if preview is not None else bluesky.get_posts()
     elif settings.input_source == "mastodon":
         posts = mastodon.get_posts(dry_run=True, count=count) if preview is not None else mastodon.get_posts()

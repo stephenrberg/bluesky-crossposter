@@ -1,5 +1,8 @@
 import arrow
+from types import SimpleNamespace
+from atproto import exceptions as atproto_exceptions
 from main.functions import logger
+from main.bluesky_url import PreviewRequestError, parse_post_url
 from settings.auth import BSKY_HANDLE
 from settings.paths import *
 from settings import settings
@@ -12,10 +15,8 @@ from main import mentions as mentioned
 MENTION_SERVICES = ["twitter", "mastodon", "bluesky", "tumblr", "instagram", "threads"]
 
 
-def get_posts(dry_run=False, count=5):
-    bsky = bsky_connect(dry_run=True) if dry_run else bsky_connect()
-    posts = []
-    # Getting feed of user
+# Getting the most recent posts from the account's feed (used for normal runs and replays)
+def get_feed_statuses(bsky, dry_run, count):
     profile_feed = bsky.app.bsky.feed.get_author_feed(
         {'actor': BSKY_HANDLE, 'limit': 100} if dry_run else {'actor': BSKY_HANDLE}
     )
@@ -33,6 +34,40 @@ def get_posts(dry_run=False, count=5):
             )
             statuses.extend(status for status in profile_feed.feed if status.post.author.handle == BSKY_HANDLE)
         statuses = statuses[:count]
+    return statuses
+
+
+# Fetching a single post from a bsky.app URL or at:// URI, wrapped so it can be processed like a feed status
+def get_url_status(bsky, url):
+    actor, rkey = parse_post_url(url)
+    did = actor if actor.startswith("did:") else resolve_handle(bsky, actor)
+    uri = f"at://{did}/app.bsky.feed.post/{rkey}"
+    try:
+        posts = bsky.app.bsky.feed.get_posts({'uris': [uri]}).posts
+    except atproto_exceptions.BadRequestError as exc:
+        raise PreviewRequestError(404, "Bluesky post could not be found") from exc
+    if not posts:
+        raise PreviewRequestError(404, "Bluesky post could not be found")
+    post = posts[0]
+    if post.author.handle != BSKY_HANDLE:
+        raise PreviewRequestError(404, "Bluesky post was not written by the configured account")
+    return SimpleNamespace(post=post, reason=None, reply=None)
+
+
+def resolve_handle(bsky, handle):
+    try:
+        return bsky.com.atproto.identity.resolve_handle({'handle': handle}).did
+    except atproto_exceptions.BadRequestError as exc:
+        raise PreviewRequestError(404, f"Could not resolve Bluesky handle {handle}") from exc
+
+
+def get_posts(dry_run=False, count=5, url=None):
+    bsky = bsky_connect(dry_run=True) if dry_run else bsky_connect()
+    posts = []
+    if url is not None:
+        statuses = [get_url_status(bsky, url)]
+    else:
+        statuses = get_feed_statuses(bsky, dry_run, count)
     for status in statuses:
         post_id = status.post.cid
         uri = status.post.uri

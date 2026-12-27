@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 from fastapi.testclient import TestClient
 
 import preview_server
+from main.bluesky_url import PreviewRequestError, parse_post_url
 
 
 class PreviewServerTests(unittest.TestCase):
@@ -76,6 +77,47 @@ class PreviewServerTests(unittest.TestCase):
                     call(12345, preview_server.signal.SIGTERM),
                 ])
                 process.wait.assert_called_once()
+
+    def test_preview_url_rejects_invalid_url_without_running_worker(self):
+        with patch.object(preview_server.subprocess, "Popen") as worker:
+            response = TestClient(preview_server.app).post(
+                "/api/preview-url", json={"url": "https://example.com/post/1", "platform": "all"})
+        self.assertEqual(response.status_code, 400)
+        worker.assert_not_called()
+
+    def test_preview_url_maps_x_to_twitter_and_passes_worker_errors_through(self):
+        process = MagicMock()
+        process.returncode = 1
+        process.communicate.return_value = ("", "\n__PREVIEW_ERROR__" + json.dumps({"status": 404, "detail": "missing"}))
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(preview_server, "MEDIA_DIRECTORY", Path(directory)), \
+                patch.object(preview_server.subprocess, "Popen", return_value=process) as worker:
+            response = TestClient(preview_server.app).post(
+                "/api/preview-url",
+                json={"url": "at://did:plc:abc/app.bsky.feed.post/3kx", "platform": "x"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"], "missing")
+        arguments = worker.call_args.args[0]
+        self.assertEqual(arguments[-2:], ["--platform", "twitter"])
+        self.assertIn("at://did:plc:abc/app.bsky.feed.post/3kx", arguments)
+
+
+class ParsePostUrlTests(unittest.TestCase):
+    def test_accepts_bsky_app_urls_and_at_uris(self):
+        self.assertEqual(parse_post_url("https://bsky.app/profile/alice.example.com/post/3kx"),
+                         ("alice.example.com", "3kx"))
+        self.assertEqual(parse_post_url("https://bsky.app/profile/did:plc:abc/post/3kx/"),
+                         ("did:plc:abc", "3kx"))
+        self.assertEqual(parse_post_url("at://did:plc:abc/app.bsky.feed.post/3kx"), ("did:plc:abc", "3kx"))
+
+    def test_rejects_other_urls_and_collections(self):
+        for value in ["", "https://example.com/profile/alice.test/post/3kx",
+                      "https://bsky.app/profile/alice.test/post/",
+                      "at://did:plc:abc/app.bsky.feed.like/3kx",
+                      "https://bsky.app/profile/not_a_handle/post/3kx"]:
+            with self.subTest(value=value), self.assertRaises(PreviewRequestError) as raised:
+                parse_post_url(value)
+            self.assertEqual(raised.exception.status_code, 400)
 
 
 if __name__ == "__main__":

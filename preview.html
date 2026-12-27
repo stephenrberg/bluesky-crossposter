@@ -12,7 +12,7 @@
     label { display: grid; gap: .35rem; font-size: .9rem; color: #b8c2d4; }
     label.toggle { display: flex; align-items: center; padding-bottom: .5rem; }
     input, select, button { font: inherit; color: inherit; background: #272f40; border: 1px solid #48536a; border-radius: .4rem; padding: .5rem; }
-    input[type=number] { width: 5rem; } button { background: #3264ca; border-color: #3264ca; cursor: pointer; font-weight: 600; }
+    input[type=number] { width: 5rem; } #url { width: 24rem; max-width: 100%; } button { background: #3264ca; border-color: #3264ca; cursor: pointer; font-weight: 600; }
     button:disabled { opacity: .6; cursor: wait; } input[type=checkbox] { accent-color: #6490f0; }
     #status { min-height: 1.5rem; color: #b8c2d4; } #status.error { color: #ff9a9a; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
@@ -32,6 +32,8 @@
   <div class="controls">
     <label>Posts to replay <input id="count" type="number" min="1" max="50" value="5"></label>
     <button id="replay" type="button">Replay Last X</button>
+    <label>Bluesky post URL <input id="url" type="text" placeholder="https://bsky.app/profile/.../post/..."></label>
+    <button id="preview-url" type="button">Preview URL</button>
     <label>Platform <select id="platform">
       <option value="all">All</option><option value="threads">Threads</option>
       <option value="instagram">Instagram</option><option value="twitter">X</option>
@@ -44,6 +46,7 @@
   <main id="results"></main>
   <script>
     const count = document.getElementById("count"), button = document.getElementById("replay");
+    const urlInput = document.getElementById("url"), previewButton = document.getElementById("preview-url");
     const filter = document.getElementById("platform"), group = document.getElementById("group");
     const status = document.getElementById("status"), results = document.getElementById("results");
     const names = {twitter: "X", threads: "Threads", instagram: "Instagram", mastodon: "Mastodon", tumblr: "Tumblr", bluesky: "Bluesky"};
@@ -109,23 +112,43 @@
       }
     }
     filter.addEventListener("change", render); group.addEventListener("change", render);
-    button.addEventListener("click", async () => {
-      button.disabled = true; button.textContent = "Replaying..."; status.className = ""; status.textContent = "Fetching and formatting posts...";
+    button.addEventListener("click", () => {
+      const requested = Number.isFinite(count.valueAsNumber) ? count.valueAsNumber : 5;
+      count.value = Math.max(1, Math.min(50, Math.trunc(requested)));
+      runRequest(button, "Replaying...", "Replay Last X", "Replay failed", "/api/replay", {count: Number(count.value)});
+    });
+    function previewUrl() {
+      const url = urlInput.value.trim();
+      if (!url) {
+        status.className = "error"; status.textContent = "Paste a Bluesky post URL to preview.";
+        return;
+      }
+      runRequest(previewButton, "Previewing...", "Preview URL", "Preview failed", "/api/preview-url", {url, platform: filter.value});
+    }
+    previewButton.addEventListener("click", previewUrl);
+    urlInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); previewUrl(); }
+    });
+    function errorMessage(detail, statusCode) {
+      if (Array.isArray(detail)) return detail.map(item => item.msg).join("; ");
+      return detail || `HTTP ${statusCode}`;
+    }
+    async function runRequest(trigger, busyText, idleText, failure, path, body) {
+      button.disabled = true; previewButton.disabled = true; trigger.textContent = busyText;
+      status.className = ""; status.textContent = "Fetching and formatting posts...";
       try {
-        const requested = Number.isFinite(count.valueAsNumber) ? count.valueAsNumber : 5;
-        count.value = Math.max(1, Math.min(50, Math.trunc(requested)));
-        const response = await fetch("/api/replay", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({count: Number(count.value)})});
+        const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
         if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.detail || `HTTP ${response.status}`);
+          const error = await response.json().catch(() => ({}));
+          throw new Error(errorMessage(error.detail, response.status));
         }
         items = await response.json(); render(); status.textContent = `${items.length} preview items.`;
       } catch (error) {
-        status.className = "error"; status.textContent = `Replay failed: ${error.message}`;
+        status.className = "error"; status.textContent = `${failure}: ${error.message}`;
       } finally {
-        button.disabled = false; button.textContent = "Replay Last X";
+        button.disabled = false; previewButton.disabled = false; trigger.textContent = idleText;
       }
-    });
+    }
   </script>
 </body>
 </html>

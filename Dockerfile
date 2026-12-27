@@ -3,8 +3,14 @@ FROM python:3.12
 
 # Move to app directory
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs npm chromium \
     && rm -rf /var/lib/apt/lists/*
+
+# Twitter posting runs crossposter.js via Puppeteer, which requires the global module
+# at /usr/local/lib/node_modules/puppeteer and uses the system Chromium instead of downloading one
+ENV PUPPETEER_SKIP_DOWNLOAD=1 \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+RUN npm install -g --prefix /usr/local puppeteer && npm cache clean --force
 
 # Install requirements
 COPY requirements.txt ./

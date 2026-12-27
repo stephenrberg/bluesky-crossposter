@@ -7,6 +7,7 @@ import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -14,10 +15,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from main.bluesky_url import PreviewRequestError, parse_post_url
+
 
 ROOT = Path(__file__).resolve().parent
 MEDIA_DIRECTORY = Path("/tmp/preview_media")
-replay_lock = threading.Lock()
+preview_lock = threading.Lock()
 worker_lock = threading.Lock()
 shutdown_event = threading.Event()
 active_worker = None
@@ -85,6 +88,16 @@ class ReplayRequest(BaseModel):
     count: int = 5
 
 
+PREVIEW_PLATFORMS = Literal["all", "threads", "instagram", "x", "twitter", "mastodon", "tumblr", "bluesky"]
+# Dropdown and queue names differ for X, so "x" is accepted as an alias for the "twitter" output.
+PLATFORM_ALIASES = {"x": "twitter"}
+
+
+class PreviewUrlRequest(BaseModel):
+    url: str
+    platform: PREVIEW_PLATFORMS = "all"
+
+
 @app.get("/")
 def dashboard():
     return FileResponse(ROOT / "preview.html")
@@ -97,9 +110,23 @@ def health():
 
 @app.post("/api/replay")
 def replay(request: ReplayRequest):
-    global active_worker
     count = max(1, min(50, request.count))
-    with replay_lock:
+    return run_preview_worker([str(count)], "Replay")
+
+
+@app.post("/api/preview-url")
+def preview_url(request: PreviewUrlRequest):
+    try:
+        parse_post_url(request.url)
+    except PreviewRequestError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    platform = PLATFORM_ALIASES.get(request.platform, request.platform)
+    return run_preview_worker(["--url", request.url.strip(), "--platform", platform], "Preview")
+
+
+def run_preview_worker(arguments, label):
+    global active_worker
+    with preview_lock:
         if shutdown_event.is_set():
             raise HTTPException(status_code=503, detail="Preview server is shutting down")
         prepare_media_directory()
@@ -112,7 +139,7 @@ def replay(request: ReplayRequest):
             if shutdown_event.is_set():
                 raise HTTPException(status_code=503, detail="Preview server is shutting down")
             process = subprocess.Popen(
-                [sys.executable, str(ROOT / "preview_worker.py"), str(count)],
+                [sys.executable, str(ROOT / "preview_worker.py"), *arguments],
                 cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, start_new_session=os.name != "nt",
             )
@@ -123,29 +150,31 @@ def replay(request: ReplayRequest):
             except subprocess.TimeoutExpired as exc:
                 stop_process_group(process)
                 process.communicate()
-                logger.error("Replay worker timed out")
-                raise HTTPException(status_code=500, detail="Replay timed out") from exc
+                logger.error("%s worker timed out", label)
+                raise HTTPException(status_code=500, detail=f"{label} timed out") from exc
         finally:
             with worker_lock:
                 active_worker = None
         if process.returncode != 0:
             _, marker, error = stderr.rpartition("\n__PREVIEW_ERROR__")
             try:
-                description = json.loads(error) if marker else "worker exited unexpectedly"
+                failure = json.loads(error) if marker else "worker exited unexpectedly"
             except json.JSONDecodeError:
-                description = "worker returned an invalid error"
-            logger.error("Replay worker failed: %s", description)
-            raise HTTPException(status_code=500, detail=f"Replay failed: {description}")
+                failure = "worker returned an invalid error"
+            if isinstance(failure, dict):
+                raise HTTPException(status_code=failure["status"], detail=failure["detail"])
+            logger.error("%s worker failed: %s", label, failure)
+            raise HTTPException(status_code=500, detail=f"{label} failed: {failure}")
         marker = "\n__PREVIEW_RESULT__"
         _, found, data = stdout.rpartition(marker)
         if not found:
-            logger.error("Replay worker did not return a result")
-            raise HTTPException(status_code=500, detail="Replay worker returned no result")
+            logger.error("%s worker did not return a result", label)
+            raise HTTPException(status_code=500, detail=f"{label} worker returned no result")
         try:
             return json.loads(data)
         except json.JSONDecodeError as exc:
-            logger.error("Replay worker returned invalid JSON")
-            raise HTTPException(status_code=500, detail="Replay worker returned invalid JSON") from exc
+            logger.error("%s worker returned invalid JSON", label)
+            raise HTTPException(status_code=500, detail=f"{label} worker returned invalid JSON") from exc
 
 
 if __name__ == "__main__":
