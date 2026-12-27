@@ -78,6 +78,7 @@ class TumblrPreviewTests(unittest.TestCase):
                 self.assertEqual(post["media"], ["https://example.com/image.jpg"])
                 self.assertEqual(post["url"], "https://example.com/review")
                 self.assertEqual(post["raw"]["tags"], ["movies", "film"])
+                self.assertEqual(post["tags"], ["movies", "film"])
                 client = connections.tumblr_connect.return_value
                 client.create_photo.return_value = {"id": "published-id"}
                 tumblr.output([item])

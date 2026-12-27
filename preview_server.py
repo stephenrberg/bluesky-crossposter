@@ -5,6 +5,8 @@ import signal
 import subprocess
 import sys
 import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -16,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from main.bluesky_url import PreviewRequestError, parse_post_url
+from main.link_card import fetch_link_card, item_link_url
 
 
 ROOT = Path(__file__).resolve().parent
@@ -24,6 +27,7 @@ preview_lock = threading.Lock()
 worker_lock = threading.Lock()
 shutdown_event = threading.Event()
 active_worker = None
+link_card_cache = OrderedDict()
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -140,13 +144,13 @@ def run_preview_worker(arguments, label):
                 raise HTTPException(status_code=503, detail="Preview server is shutting down")
             process = subprocess.Popen(
                 [sys.executable, str(ROOT / "preview_worker.py"), *arguments],
-                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, start_new_session=os.name != "nt",
             )
             active_worker = process
         try:
             try:
-                stdout, stderr = process.communicate(timeout=300)
+                stdout, stderr = process.communicate(input=json.dumps(link_card_cache), timeout=300)
             except subprocess.TimeoutExpired as exc:
                 stop_process_group(process)
                 process.communicate()
@@ -171,10 +175,28 @@ def run_preview_worker(arguments, label):
             logger.error("%s worker did not return a result", label)
             raise HTTPException(status_code=500, detail=f"{label} worker returned no result")
         try:
-            return json.loads(data)
+            items = json.loads(data)
         except json.JSONDecodeError as exc:
             logger.error("%s worker returned invalid JSON", label)
             raise HTTPException(status_code=500, detail=f"{label} worker returned invalid JSON") from exc
+        for item in items:
+            url = item_link_url(item)
+            prefetched = item.pop("link_card_fetched", False)
+            if url and prefetched:
+                link_card_cache[url] = item.get("link_card")
+        urls = {url for item in items if (url := item_link_url(item)) and url not in link_card_cache}
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            for url, card in zip(urls, executor.map(fetch_link_card, urls)):
+                link_card_cache[url] = card
+        for item in items:
+            url = item_link_url(item)
+            item["link_card"] = link_card_cache.get(url)
+            if url in link_card_cache:
+                link_card_cache.move_to_end(url)
+            item.pop("link_candidate", None)
+        while len(link_card_cache) > 512:
+            link_card_cache.popitem(last=False)
+        return items
 
 
 if __name__ == "__main__":

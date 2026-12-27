@@ -1,6 +1,4 @@
 import importlib.util
-import base64
-import io
 import sys
 import tempfile
 import types
@@ -29,6 +27,7 @@ class BlueskyPreviewTests(unittest.TestCase):
         settings = types.ModuleType("settings.settings")
         settings.input_source = "mastodon"
         settings_package.settings = settings
+        auth = types.ModuleType("settings.auth")
         functions = types.ModuleType("main.functions")
         functions.logger = MagicMock()
         db_module = types.ModuleType("main.db")
@@ -38,6 +37,7 @@ class BlueskyPreviewTests(unittest.TestCase):
         modules = {
             "settings": settings_package,
             "settings.settings": settings,
+            "settings.auth": auth,
             "main.functions": functions,
             "main.db": db_module,
             "main.connections": connections,
@@ -77,20 +77,28 @@ class BlueskyPreviewTests(unittest.TestCase):
                 self.assertEqual(post["raw"]["media"], post["media"])
 
                 link = types.SimpleNamespace(image=None, title="Title", description="Description")
-                with patch.object(bluesky, "link_preview", return_value=link):
+                card = {"title": "Title", "description": "Description", "image": "https://example.com/image.jpg"}
+                with patch.object(collector, "link_card", return_value=card), \
+                        patch.object(bluesky, "link_preview", return_value=link) as scraper:
                     dry_embed = bluesky.create_embed("https://example.com", [], None, preview=collector)
+                    scraper.assert_not_called()
                     live_embed = bluesky.create_embed("https://example.com", [], None)
                 self.assertEqual(dry_embed["external"]["title"], "Title")
+                self.assertEqual(dry_embed["external"]["thumb"], card["image"])
                 self.assertIsInstance(live_embed, bluesky.models.AppBskyEmbedExternal.Main)
 
-                image_data = io.BytesIO()
-                Image.new("RGB", (2, 2)).save(image_data, format="PNG")
-                link.image = "data:image/png;base64," + base64.b64encode(image_data.getvalue()).decode()
-                with patch.object(bluesky, "link_preview", return_value=link):
+                with patch.object(collector, "link_card", return_value=None):
                     dry_embed = bluesky.create_embed("https://example.com", [], None, preview=collector)
-                thumb = dry_embed["external"]["thumb"]
-                self.assertTrue(thumb.startswith("/preview-media/"))
-                self.assertTrue((collector.media_directory / thumb.rsplit("/", 1)[-1]).exists())
+                self.assertIsNone(dry_embed)
+
+                with patch.object(preview_module, "fetch_link_card", return_value=None) as fetch:
+                    self.assertIsNone(collector.link_card("https://blocked.example"))
+                    self.assertIsNone(collector.link_card("https://blocked.example"))
+                    fetch.assert_called_once()
+                    cached = preview_module.PreviewCollector(
+                        Path(directory) / "cached", {"https://blocked.example": None})
+                    self.assertIsNone(cached.link_card("https://blocked.example"))
+                    fetch.assert_called_once()
 
 
 if __name__ == "__main__":

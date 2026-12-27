@@ -92,6 +92,7 @@ class MetaPreviewTests(unittest.TestCase):
                 post = collector.items[0]
                 self.assertEqual(post["text"], "Hello hello")
                 self.assertEqual(post["raw"]["topic_tag"], "hello")
+                self.assertEqual(post["topic_tag"], "hello")
                 self.assertNotIn("access_token", post["raw"])
                 self.assertEqual(post["raw"]["image_url"], post["media"][0])
                 with patch.object(meta, "image_path", str(collector.media_directory)), \

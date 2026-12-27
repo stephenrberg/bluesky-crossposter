@@ -50,6 +50,12 @@ if (-not $newId) {
     throw "Rebuilt container $container is not running. Grabbed files are kept in $stagingDir"
 }
 
+Write-Host "`nStopping container while restoring files..." -ForegroundColor Magenta
+docker stop $newId | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to stop rebuilt container. Grabbed files are kept in $stagingDir"
+}
+
 Write-Host "`nRestoring files into new container..." -ForegroundColor Cyan
 foreach ($item in $keepItems) {
     $localSource = Join-Path $stagingDir $item
@@ -62,8 +68,16 @@ foreach ($item in $keepItems) {
     }
 }
 
-Write-Host "`nRestarting container to apply restored files..." -ForegroundColor Magenta
-docker restart $newId | Out-Null
+Write-Host "`nStarting container with restored files..." -ForegroundColor Magenta
+docker start $newId | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to start rebuilt container with restored files. Grabbed files are kept in $stagingDir"
+}
+
+docker exec $newId sh -c "test -f /db/mentions.json"
+if ($LASTEXITCODE -ne 0) {
+    throw "Restored mentions.json is missing from the rebuilt container. Grabbed files are kept in $stagingDir"
+}
 
 Remove-Item -Path $stagingDir -Recurse -Force
 Write-Host "Rebuild and restore complete!" -ForegroundColor Green

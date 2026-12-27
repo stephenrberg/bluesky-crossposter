@@ -21,7 +21,8 @@ if __name__ == "__main__":
         parser.add_argument("--platform", default="all")
         args = parser.parse_args()
 
-        collector = PreviewCollector()
+        cached_cards = json.loads(sys.stdin.read() or "{}") if not sys.stdin.isatty() else {}
+        collector = PreviewCollector(link_cards=cached_cards)
         if args.url is not None:
             queues = get_posts(preview=collector, url=args.url)
             if args.platform != "all":

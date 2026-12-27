@@ -64,6 +64,18 @@ media is temporary and is cleared by the next replay.
 Raw previews omit credentials; IDs and upload URLs that would only exist after
 publishing are represented by placeholders or local preview URLs.
 
+Preview link cards fetch public page metadata from linked sites, which can see
+the server's IP address. Fetches time out and failures are cached in memory
+alongside successful cards until the preview server restarts or the cache fills.
+Private-network link targets are not fetched. Card identity can be configured
+with `PREVIEW_<PLATFORM>_HANDLE` and `PREVIEW_<PLATFORM>_DISPLAY_NAME`
+environment variables, where the platform is `TWITTER`, `MASTODON`, `THREADS`,
+`TUMBLR`, `INSTAGRAM`, or `BLUESKY`. When no preview handle is set, the
+configured Bluesky handle, Mastodon handle/instance, or Tumblr blog name is used
+for its respective platform when available.
+Bluesky's raw preview uses the fetched image URL as the external thumbnail
+placeholder; the actual published post uploads its own image blob.
+
 The dashboard has **no authentication** and can expose post content and payloads
 to anyone who can reach it. Restrict its port or reverse proxy to trusted users.
 

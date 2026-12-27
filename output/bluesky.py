@@ -275,6 +275,14 @@ def create_embed(url, media, media_type, preview=None):
         # It's not possible to include both media embeds and a url preview. 
         if media:
             return None
+        if preview is not None:
+            card = preview.link_card(url)
+            if card is None:
+                return None
+            return {"external": {
+                "title": card["title"], "description": card["description"],
+                "uri": url, "thumb": card.get("image"),
+            }}
         # Creating URL preview
         logger.info("Creating URL preview.")
         link_data = link_preview(url)

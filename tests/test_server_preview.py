@@ -13,12 +13,15 @@ from main.bluesky_url import PreviewRequestError, parse_post_url
 class PreviewServerTests(unittest.TestCase):
     def setUp(self):
         preview_server.shutdown_event.clear()
+        preview_server.link_card_cache.clear()
+        preview_server.fetch_link_card.cache_clear()
 
     def test_replay_clamps_count_clears_media_and_returns_worker_result(self):
         with tempfile.TemporaryDirectory() as directory:
             media = Path(directory)
             (media / "old.jpg").write_bytes(b"old")
-            output = [{"platform": "threads", "text": "hello"}]
+            output = [{"platform": "threads", "text": "hello", "link_card": None,
+                       "link_card_fetched": False}]
             process = MagicMock()
             process.returncode = 0
             process.communicate.return_value = ("log output\n__PREVIEW_RESULT__" + json.dumps(output), "")
@@ -27,7 +30,7 @@ class PreviewServerTests(unittest.TestCase):
                 client = TestClient(preview_server.app)
                 response = client.post("/api/replay", json={"count": 100})
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json(), output)
+                self.assertEqual(response.json(), [{"platform": "threads", "text": "hello", "link_card": None}])
                 self.assertEqual(worker.call_args.args[0][-1], "50")
                 self.assertFalse((media / "old.jpg").exists())
 
@@ -46,6 +49,46 @@ class PreviewServerTests(unittest.TestCase):
                 with patch.object(static, "directory", str(media)), \
                         patch.object(static, "all_directories", [str(media)]):
                     self.assertEqual(client.get("/preview-media/fresh.jpg").content, b"image")
+
+    def test_enriches_and_deduplicates_link_cards_across_replays(self):
+        output = [
+            {"platform": "threads", "text": "See https://example.com/post."},
+            {"platform": "tumblr", "text": "Review", "link_candidate": "https://example.com/post"},
+        ]
+        process = MagicMock(returncode=0)
+        process.communicate.return_value = ("\n__PREVIEW_RESULT__" + json.dumps(output), "")
+        html = b'<meta property="og:title" content="Review"><meta name="description" content="A review">'
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(preview_server, "MEDIA_DIRECTORY", Path(directory)), \
+                patch.object(preview_server.subprocess, "Popen", return_value=process), \
+                patch("main.link_card._read_page", return_value=(200, "text/html", html)) as fetch:
+            preview_server.fetch_link_card.cache_clear()
+            client = TestClient(preview_server.app)
+            for _ in range(2):
+                result = client.post("/api/replay", json={}).json()
+                self.assertEqual(result[0]["link_card"]["title"], "Review")
+                self.assertEqual(result[1]["link_card"]["description"], "A review")
+                self.assertNotIn("link_candidate", result[1])
+            fetch.assert_called_once()
+            preview_server.fetch_link_card.cache_clear()
+
+    def test_worker_prefetched_metadata_is_reused_and_sent_to_next_worker(self):
+        url = "https://example.com/post"
+        card = {"url": url, "domain": "example.com", "title": "Title", "description": ""}
+        output = [{"platform": "bluesky", "text": "Post", "url": url,
+                   "link_card": card, "link_card_fetched": True}]
+        process = MagicMock(returncode=0)
+        process.communicate.return_value = ("\n__PREVIEW_RESULT__" + json.dumps(output), "")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(preview_server, "MEDIA_DIRECTORY", Path(directory)), \
+                patch.object(preview_server.subprocess, "Popen", return_value=process), \
+                patch.object(preview_server, "fetch_link_card") as fetch:
+            client = TestClient(preview_server.app)
+            self.assertEqual(client.post("/api/replay", json={}).json()[0]["link_card"], card)
+            self.assertEqual(client.post("/api/replay", json={}).json()[0]["link_card"], card)
+            fetch.assert_not_called()
+            cached_input = json.loads(process.communicate.call_args_list[1].kwargs["input"])
+            self.assertEqual(cached_input[url], card)
 
     def test_worker_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:

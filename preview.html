@@ -17,13 +17,41 @@
     #status { min-height: 1.5rem; color: #b8c2d4; } #status.error { color: #ff9a9a; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
     .group { margin-bottom: 1.5rem; } .group h2 { font-size: 1rem; color: #a4afc2; overflow-wrap: anywhere; }
-    article { background: #1b2130; border: 1px solid #303a4d; border-radius: .75rem; padding: 1rem; min-width: 0; }
-    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .8rem; color: #a4afc2; }
-    .badge { background: #304b82; color: #e6efff; padding: .2rem .5rem; border-radius: 1rem; font-weight: 700; }
-    .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-    a { color: #91b5ff; overflow-wrap: anywhere; } .media { display: grid; gap: .5rem; margin-top: .75rem; }
-    img, video { max-width: 100%; max-height: 460px; border-radius: .4rem; object-fit: contain; background: #10131a; }
-    details { margin-top: 1rem; color: #b8c2d4; } summary { cursor: pointer; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+    article { --accent: #90b8ff; --muted: #8895a4; background: #101820; border: 1px solid #303a4d; border-radius: .8rem; min-width: 0; overflow: hidden; color: #f0f3f5; }
+    article.twitter { --accent: #1d9bf0; --muted: #71767b; background: #000; border-color: #2f3336; }
+    article.mastodon { --accent: #8c8dff; --muted: #a8adba; background: #282c37; border-color: #393f50; }
+    article.threads { --accent: #f3f3f3; --muted: #777; background: #101010; border-color: #303030; }
+    article.tumblr { --accent: #79baff; --muted: #a6b6c8; background: #001935; border-color: #263d55; }
+    article.instagram { --accent: #e0b5ff; --muted: #a8a8a8; background: #121212; border-color: #363636; }
+    article.bluesky { --accent: #58a6ff; --muted: #8a9ba8; background: #101b24; border-color: #30404d; }
+    .post { padding: .95rem; } .post-header { display: flex; gap: .7rem; align-items: flex-start; min-width: 0; }
+    .avatar { flex: 0 0 2.5rem; height: 2.5rem; border-radius: 50%; display: grid; place-items: center; background: #344a60; color: white; font-weight: 700; }
+    .mastodon .avatar, .tumblr .avatar { border-radius: .35rem; } .tumblr .avatar { background: #34516e; }
+    .identity { min-width: 0; line-height: 1.3; } .identity strong, .identity span { overflow-wrap: anywhere; }
+    .identity strong { font-size: .94rem; } .identity .handle, .timestamp { color: var(--muted); font-size: .83rem; }
+    .mastodon .handle { display: block; } .timestamp { margin-left: .35rem; }
+    .post-content { min-width: 0; } .twitter .post-content, .threads .post-content, .bluesky .post-content { margin-left: 3.2rem; }
+    .threads .post-content { border-left: 2px solid #333; margin-left: 1.2rem; padding-left: 1.9rem; }
+    .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.48; margin: .55rem 0; font-size: .95rem; }
+    article a { color: var(--accent); overflow-wrap: anywhere; text-decoration: none; } article a:hover { text-decoration: underline; }
+    .topic { display: inline-block; border: 1px solid #444; border-radius: 1rem; padding: .2rem .6rem; font-size: .8rem; color: #dedede; margin-top: .5rem; }
+    .media { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(100%, 1fr); overflow-x: auto; gap: .2rem; margin-top: .7rem; border-radius: .7rem; }
+    .media img, .media video { display: block; width: 100%; max-height: 460px; object-fit: contain; background: #080d13; }
+    .instagram .media img, .instagram .media video { aspect-ratio: 1; object-fit: cover; }
+    .tumblr .media { border-radius: 0; } .tumblr .media img, .tumblr .media video { max-height: 550px; }
+    .attachment { display: block; margin-top: .7rem; border: 1px solid #37434e; border-radius: .85rem; overflow: hidden; color: inherit; background: #17212b; }
+    .twitter .attachment { background: #000; border-color: #2f3336; }
+    .mastodon .attachment { background: #313543; border-color: #464b5b; }
+    .threads .attachment, .instagram .attachment { background: #1a1a1a; border-color: #333; }
+    .tumblr .attachment { background: #1b2735; } .attachment:hover { text-decoration: none; filter: brightness(1.1); }
+    .attachment img { display: block; width: 100%; max-height: 200px; object-fit: cover; background: #10131a; }
+    .attachment-copy { padding: .7rem .8rem; } .attachment-domain { color: var(--muted); font-size: .8rem; }
+    .attachment-title { color: #f0f3f5; font-weight: 600; margin-top: .2rem; }
+    .attachment-description { color: var(--muted); font-size: .83rem; margin-top: .2rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .tags { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; font-size: .85rem; }
+    .tags a { color: var(--muted); } .debug { padding: .5rem .95rem; border-top: 1px solid #ffffff16; color: var(--muted); font-size: .75rem; }
+    .debug-line { display: flex; justify-content: space-between; gap: .5rem; } .badge { border: 1px solid #ffffff25; border-radius: 1rem; padding: .1rem .45rem; }
+    details { margin-top: .35rem; } summary { cursor: pointer; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
   </style>
 </head>
 <body>
@@ -63,34 +91,149 @@
         return ["http:", "https:"].includes(url.protocol) ? url : null;
       } catch { return null; }
     }
+    function link(label, href, className) {
+      const url = safeUrl(href);
+      if (!url) return document.createTextNode(label);
+      const node = element("a", label, className);
+      node.href = url.href; node.target = "_blank"; node.rel = "noopener noreferrer";
+      return node;
+    }
+    function socialUrl(platform, token) {
+      const value = token.slice(1), tag = token[0] === "#";
+      if (platform === "mastodon") {
+        const parts = value.split("@");
+        if (!tag && parts.length === 2) return `https://${parts[1]}/@${encodeURIComponent(parts[0])}`;
+        return `https://mastodon.social/${tag ? "tags/" : "@"}${encodeURIComponent(value)}`;
+      }
+      const bases = {
+        twitter: ["https://x.com/hashtag/", "https://x.com/"],
+        threads: ["https://www.threads.net/tag/", "https://www.threads.net/@"],
+        tumblr: ["https://www.tumblr.com/tagged/", "https://www.tumblr.com/"],
+        instagram: ["https://www.instagram.com/explore/tags/", "https://www.instagram.com/"],
+        bluesky: ["https://bsky.app/hashtag/", "https://bsky.app/profile/"]
+      };
+      return (bases[platform] || bases.bluesky)[tag ? 0 : 1] + encodeURIComponent(value);
+    }
+    function renderText(text, platform) {
+      const fragment = document.createDocumentFragment();
+      const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"']+|#[\p{L}\p{N}_]+|@[\p{L}\p{N}_-]+(?:[.@][\p{L}\p{N}_-]+)*/gu;
+      let offset = 0;
+      for (const match of text.matchAll(pattern)) {
+        fragment.append(document.createTextNode(text.slice(offset, match.index)));
+        let token = match[0], suffix = "";
+        if (match[1]) {
+          if (platform === "tumblr") fragment.append(link(match[1], match[2]));
+          else fragment.append(document.createTextNode(token));
+        } else {
+          if (/^https?:/i.test(token)) {
+            const trailing = token.match(/[.,!?;:)\]}]+$/);
+            if (trailing) { suffix = trailing[0]; token = token.slice(0, -suffix.length); }
+            fragment.append(link(token, token));
+          } else {
+            fragment.append(link(token, socialUrl(platform, token)));
+          }
+          fragment.append(document.createTextNode(suffix));
+        }
+        offset = match.index + match[0].length;
+      }
+      fragment.append(document.createTextNode(text.slice(offset)));
+      return fragment;
+    }
+    function renderFacets(text, facets) {
+      if (!Array.isArray(facets) || !facets.length) return renderText(text, "bluesky");
+      const bytes = new TextEncoder().encode(text), decoder = new TextDecoder("utf-8", {fatal: true});
+      const fragment = document.createDocumentFragment();
+      let offset = 0;
+      try {
+        for (const facet of [...facets].sort((a, b) => a.index.byteStart - b.index.byteStart)) {
+          const start = facet.index.byteStart, end = facet.index.byteEnd;
+          if (!Number.isInteger(start) || !Number.isInteger(end) || start < offset || end <= start || end > bytes.length) {
+            return renderText(text, "bluesky");
+          }
+          fragment.append(renderText(decoder.decode(bytes.slice(offset, start)), "bluesky"));
+          const label = decoder.decode(bytes.slice(start, end));
+          const feature = (facet.features || []).find(f => f.uri || f.did || f.tag);
+          const href = feature && (feature.uri || (feature.did && `https://bsky.app/profile/${encodeURIComponent(feature.did)}`) ||
+            (feature.tag && socialUrl("bluesky", `#${feature.tag}`)));
+          fragment.append(href ? link(label, href) : renderText(label, "bluesky"));
+          offset = end;
+        }
+        fragment.append(renderText(decoder.decode(bytes.slice(offset)), "bluesky"));
+        return fragment;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return renderText(text, "bluesky");
+      }
+    }
+    function mediaBlock(values) {
+      const media = element("div", undefined, "media");
+      (values || []).forEach(value => {
+        const url = safeUrl(value);
+        if (!url) return;
+        const video = /\.(mp4|mov|webm)$/i.test(url.pathname);
+        const node = element(video ? "video" : "img");
+        node.src = url.href;
+        if (video) { node.controls = true; node.muted = true; node.playsInline = true; }
+        else { node.alt = "Post media"; node.loading = "lazy"; }
+        media.append(node);
+      });
+      return media;
+    }
+    function attachment(card) {
+      const url = card && safeUrl(card.url);
+      if (!url) return null;
+      const node = link("", url.href, "attachment");
+      const image = card.image && safeUrl(card.image);
+      if (image) {
+        const thumbnail = element("img"); thumbnail.src = image.href;
+        thumbnail.alt = ""; thumbnail.loading = "lazy"; node.append(thumbnail);
+      }
+      const copy = element("div", undefined, "attachment-copy");
+      copy.append(element("div", card.domain || url.hostname, "attachment-domain"));
+      if (card.title) copy.append(element("div", card.title, "attachment-title"));
+      if (card.description) copy.append(element("div", card.description, "attachment-description"));
+      node.append(copy); return node;
+    }
     function card(item) {
-      const article = element("article"), meta = element("div", undefined, "meta");
-      meta.append(element("span", names[item.platform] || item.platform, "badge"));
-      meta.append(element("span", item.source), element("span", `${[...item.text].length} characters`));
+      const platform = item.platform, article = element("article", undefined, platform);
+      const post = element("div", undefined, "post"), header = element("div", undefined, "post-header");
+      const handle = (item.handle || "").replace(/^@/, "");
+      const display = item.display_name || handle || names[platform] || platform;
+      header.append(element("div", display.charAt(0).toUpperCase(), "avatar"));
+      const identity = element("div", undefined, "identity");
+      identity.append(element("strong", display));
+      if (handle) identity.append(element("span", ` @${handle}`, "handle"));
       const date = new Date(item.created_at);
-      meta.append(element("time", isNaN(date.valueOf()) ? item.created_at : date.toLocaleString()));
-      article.append(meta, element("p", item.text, "text"));
-      const url = item.url && safeUrl(item.url);
-      if (url) {
-        const link = element("a", item.url); link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer";
-        article.append(link);
+      identity.append(element("time", isNaN(date.valueOf()) ? item.created_at : date.toLocaleString(), "timestamp"));
+      header.append(identity); post.append(header);
+      const content = element("div", undefined, "post-content");
+      if (item.topic_tag && platform === "threads") content.append(element("span", `#${item.topic_tag}`, "topic"));
+      const text = element("p", undefined, "text");
+      if (platform === "instagram" && handle) text.append(element("strong", `${handle} `));
+      text.append(platform === "bluesky" ? renderFacets(item.text || "", item.raw && item.raw.facets) : renderText(item.text || "", platform));
+      const external = platform === "bluesky" && item.raw && item.raw.embed && item.raw.embed.external;
+      const values = external && item.link_card ? (item.media || []).filter(value => value !== external.thumb) : item.media;
+      const media = mediaBlock(values);
+      if (platform === "instagram" && media.hasChildNodes()) content.append(media);
+      content.append(text);
+      if (platform !== "instagram" && media.hasChildNodes()) content.append(media);
+      const cardData = item.link_card && external && !item.link_card.image
+        ? {...item.link_card, image: external.thumb} : item.link_card;
+      const cardNode = attachment(cardData);
+      if (cardNode) content.append(cardNode);
+      else if (item.url && !(item.text || "").includes(item.url)) content.append(link(item.url, item.url));
+      if (platform === "tumblr" && Array.isArray(item.tags) && item.tags.length) {
+        const tags = element("div", undefined, "tags");
+        item.tags.forEach(tag => tags.append(link(`#${tag}`, socialUrl(platform, `#${tag}`))));
+        content.append(tags);
       }
-      if (item.media.length) {
-        const media = element("div", undefined, "media");
-        item.media.forEach(value => {
-          const url = safeUrl(value);
-          if (!url) return;
-          const video = /\.(mp4|mov|webm)$/i.test(url.pathname);
-          const node = element(video ? "video" : "img");
-          node.src = url.href;
-          if (video) { node.controls = true; node.muted = true; node.playsInline = true; }
-          else node.alt = "Post media";
-          media.append(node);
-        });
-        article.append(media);
-      }
-      const details = element("details"); details.append(element("summary", "Raw payload"), element("pre", JSON.stringify(item.raw, null, 2)));
-      article.append(details); return article;
+      post.append(content); article.append(post);
+      const debug = element("div", undefined, "debug"), line = element("div", undefined, "debug-line");
+      line.append(element("span", `${names[platform] || platform} · ${item.source || ""}`),
+                  element("span", `${[...(item.text || "")].length} characters`, "badge"));
+      const details = element("details");
+      details.append(element("summary", "Raw payload"), element("pre", JSON.stringify(item.raw, null, 2)));
+      debug.append(line, details); article.append(debug); return article;
     }
     function render() {
       results.replaceChildren();
